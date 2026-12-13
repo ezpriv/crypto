@@ -9,7 +9,7 @@ import reactNativeIos from "../../../vectors/cross/react-native-ios.json";
 import swift from "../../../vectors/cross/swift-sodium.json";
 import vectors from "../../../vectors/vectors.json";
 import xwing from "../../../vectors/xwing.json";
-import { type Check, runChecks } from "./checks";
+import { type Check, runChecks } from "../../checks";
 
 // A phone doesn't open its own file: it was made on this same binding.
 const cross = [

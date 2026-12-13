@@ -11,7 +11,7 @@ vectors/xwing.json    the X-Wing draft's own vectors (draft-connolly-cfrg-xwing-
 vectors/cross/        sealForUser made by each binding (swift-sodium, kotlin-jna, react-native-ios, react-native-android), opened everywhere
 scripts/              make-vectors.ts, check-pins.ts, run-examples.ts, check-site.ts (run with Node's type stripping)
 example/              one runnable example per use case (index.ts + README.md), _shared/setup.ts; not published
-apps/                 device apps, run by hand: react-native (Expo, src/checks.ts also runs in Vitest), ios-notifications
+apps/                 device apps (checks.ts: the phone app's checks, shared with Vitest), run by hand: react-native (Expo), ios-notifications
                       (XcodeGen, NSE on the Swift port), android-notifications (Gradle, the Kotlin port on Android); not published
 docs/                 the website ezpriv.xyz: plain HTML, no build; examples/<NN>/flow.js feeds assets/flow-player.js
 ports/swift/          Swift package: openSealed on swift-sodium's Clibsodium, tested against all vectors

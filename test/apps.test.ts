@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import sodium from "libsodium-wrappers-sumo";
 import { beforeAll, expect, test } from "vitest";
-import { runChecks } from "../apps/react-native/src/checks.ts";
+import { runChecks } from "../apps/checks.ts";
 import { createCrypto, frame } from "../src/index.ts";
 
 const read = (path: string) =>

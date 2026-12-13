@@ -26,7 +26,7 @@ App start ─▶ runChecks(sodium, ezpriv, vectors) ─▶ list of ✅/❌
                  └─ 5. Seals to the shared test keys ─▶ printed as EZPRIV_CROSS ─▶ vectors/cross/react-native-<os>.json
 ```
 
-[`src/checks.ts`](src/checks.ts) holds every check and takes libsodium and ezpriv as arguments, so the same list runs in Node first: [`test/apps.test.ts`](../../test/apps.test.ts), part of `pnpm test` and CI. [`src/App.tsx`](src/App.tsx) only runs it with `react-native-libsodium` and draws the result.
+[`apps/checks.ts`](../checks.ts) holds every check and takes libsodium and ezpriv as arguments, so the same list runs in Node first: [`test/apps.test.ts`](../../test/apps.test.ts), part of `pnpm test` and CI. [`src/App.tsx`](src/App.tsx) only runs it with `react-native-libsodium` and draws the result.
 
 Step 5 is how a phone's ciphertexts reach the other libraries: each run prints a cross file to the Metro log, and the iOS and Android ones are committed in [`vectors/cross/`](../../vectors/cross). Vitest, the Swift port and the Kotlin port open them, and each phone opens the other's.
 
@@ -45,7 +45,7 @@ npm run ios                     # or: npm run android
 
 ## How it's verified
 
-- **In CI:** `pnpm test` runs [`src/checks.ts`](src/checks.ts) on libsodium-wrappers-sumo and fails on any ❌.
+- **In CI:** `pnpm test` runs [`apps/checks.ts`](../checks.ts) on libsodium-wrappers-sumo and fails on any ❌.
 - **On a device:** the screen's first line reads `All N checks passed`, or `K of N checks failed` with each failure's message under its ❌. Verified on an iPhone 17 simulator (iOS 26.5) and a Pixel 10 emulator (Android, arm64).
 - **Across libraries:** copy the `EZPRIV_CROSS <os> {…}` line from Metro's output into `vectors/cross/react-native-<os>.json`, then run `pnpm test`, `swift test` and `./gradlew test`: each opens it.
 

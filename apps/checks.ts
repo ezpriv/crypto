@@ -3,7 +3,7 @@
 import type {
 	createCrypto as CreateCrypto,
 	frame as Frame,
-} from "@ezpriv/crypto";
+} from "../src/index.ts";
 
 type Crypto = ReturnType<typeof CreateCrypto>;
 type Keys = { publicKey: string; privateKey: string };
