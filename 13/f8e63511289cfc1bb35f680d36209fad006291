@@ -1,0 +1,27 @@
+apps/checks.ts
+  s_18eb7e31a426d3::t_6cc5ef230b874d 6
+test/apps.test.ts
+  s_18eb7e31a426d3::t_6cc5ef230b874d 4
+apps/react-native/README.md
+  s_18eb7e31a426d3::t_626b0d3e50290f 29,48
+apps/react-native/src/App.tsx
+  s_18eb7e31a426d3::t_6cc5ef230b874d 12
+.agents/context/architecture.md
+  s_18eb7e31a426d3::t_7cf3dc8cc2c53e 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "13f8e63511289cfc1bb35f680d36209fad006291",
+  "prompts": {},
+  "sessions": {
+    "s_18eb7e31a426d3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cfa9db65-5ec6-4b8e-bc00-29aea3205135",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "mvargas33 <mvargas.uchile@gmail.com>"
+    }
+  }
+}
