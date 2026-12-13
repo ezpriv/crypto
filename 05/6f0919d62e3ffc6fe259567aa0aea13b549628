@@ -1,0 +1,229 @@
+docs/guide/index.html
+  s_18eb7e31a426d3::t_d54f5e227ce35d 39,71
+  s_18eb7e31a426d3::t_45a3005e3980f8 44,50,78,89-90,94,99,107-108,110
+apps/react-native/package.json
+  s_18eb7e31a426d3::t_6eff59651afa81 1,23
+  s_18eb7e31a426d3::t_f3743ad9cc803f 2-22
+docs/examples/10-push-notifications/flow.js
+  s_18eb7e31a426d3::t_5164debef22ca7 46
+test/apps.test.ts
+  s_18eb7e31a426d3::t_4bcae7189d3c88 1-34
+ports/kotlin/src/test/kotlin/ezpriv/OpenSealedTest.kt
+  s_18eb7e31a426d3::t_666ac48189c363 1-164
+apps/README.md
+  s_18eb7e31a426d3::t_c7e3bc056fd143 1-29
+.agents/rules/coding.md
+  s_18eb7e31a426d3::t_8bfca83c6e04d5 7
+scripts/make-vectors.ts
+  s_18eb7e31a426d3::t_6330d399a17c17 1-3,5,8-10,20-25,27-35,49-77,99-102,114,148-174,176-181,183,186-201
+example/11-qr-sign-in/README.md
+  s_18eb7e31a426d3::t_a31b38a088c09f 71
+ports/kotlin/settings.gradle.kts
+  s_18eb7e31a426d3::t_bd2d093b262671 1
+example/10-push-notifications/README.md
+  s_18eb7e31a426d3::t_5164debef22ca7 54
+apps/react-native/src/checks.ts
+  s_18eb7e31a426d3::t_bf9fe8f8ba4988 1-2,7-38,41-53,57,62,67-84,93,107-111,114-116,122-126,129-130,133-182,187-195,201-208,278,286-287,322-330,337-342,349-351,358-370,378-381
+  s_18eb7e31a426d3::t_f3743ad9cc803f 3-6,39-40,54-56,58-61,63-66,85-92,94-106,112-113,117-121,127-128,131-132,183-186,196-200,209-277,279-285,288-321,331-336,343-348,352-357,371-377
+apps/android-notifications/app/src/androidTest/kotlin/xyz/ezpriv/notifications/PushTest.kt
+  s_18eb7e31a426d3::t_4dcca32ef1342c 1-42
+apps/android-notifications/.gitignore
+  s_18eb7e31a426d3::t_4dcca32ef1342c 1-4
+vectors/cross/react-native-ios.json
+  s_18eb7e31a426d3::t_7fef799f3d0f81 1-19
+vectors/cross/react-native-android.json
+  s_18eb7e31a426d3::t_e2623d7bde41a8 1-19
+.agents/AGENTS.md
+  s_18eb7e31a426d3::t_daa3cd60b785d5 1
+example/10-push-notifications/index.ts
+  s_18eb7e31a426d3::t_e286b0c28f3323 45-46,48
+package.json
+  s_18eb7e31a426d3::t_b23e33f81e7535 3
+docs/guide/security/index.html
+  s_18eb7e31a426d3::t_42658713008664 36,46,52
+example/README.md
+  s_18eb7e31a426d3::t_7f97cc0940c1e5 5
+  s_18eb7e31a426d3::t_a31b38a088c09f 11
+docs/examples/10-push-notifications/index.html
+  s_18eb7e31a426d3::t_5164debef22ca7 47
+apps/react-native/index.ts
+  s_18eb7e31a426d3::t_b6ba379197dd7c 1-2
+  s_18eb7e31a426d3::t_6eff59651afa81 3-4
+apps/ios-notifications/NotificationService/NotificationService.swift
+  s_18eb7e31a426d3::t_42f121c3cb30f7 1-46
+biome.json
+  s_18eb7e31a426d3::t_b23e33f81e7535 14
+apps/ios-notifications/.gitignore
+  s_18eb7e31a426d3::t_42f121c3cb30f7 1-4
+apps/send-push.ts
+  s_18eb7e31a426d3::t_6d37bab7a89f04 1-7,13-37
+  s_18eb7e31a426d3::t_f3743ad9cc803f 8-12
+apps/android-notifications/app/src/main/kotlin/xyz/ezpriv/notifications/Push.kt
+  s_18eb7e31a426d3::t_4dcca32ef1342c 1-48
+apps/react-native/src/App.tsx
+  s_18eb7e31a426d3::t_3c9c7eab235ce7 1-2,4-6,9-13,15-17,21-51,53-68,70-79
+  s_18eb7e31a426d3::t_1ec1e72c7e13af 3,52,69
+  s_18eb7e31a426d3::t_68b2fa9bf784d2 8
+  s_18eb7e31a426d3::t_384d4d2a57e0e1 14,18,20
+  s_18eb7e31a426d3::t_06565c835013db 7
+  s_18eb7e31a426d3::t_ae7bd2655579ff 19
+ports/swift/Package.swift
+  s_18eb7e31a426d3::t_a04a4e0b68966c 14
+  s_18eb7e31a426d3::t_6f73842b2f3701 9-10,13
+test/crypto.test.ts
+  s_18eb7e31a426d3::t_5de14f9b5cfc70 1,7,13-20,30-38,41-42,46-53,58-61,65-77,81-91,95-104,120,126-127,143-170,194-209,219-221,227,236,245,247-263,268-270,274,276-277,280-282,284-294,296-304,306-343,345-355,361-374,385-387,394-400,411,425-426,428,436,438,440,442-454,460,467-473,476-483,489-493,499-505,511,530,533,535,563-573,575-576,580-592,607,609,625-627,630-632,637-638,643,653-654,660-661,665,667,671,673,680,687-688,693-715,729-736,741-764,768-782,788-797,808-813,820-822,829,833-836,840,850-854,861,871-873,936,938,940,942,967-970
+  s_18eb7e31a426d3::t_35359f00ac9103 28,78-79
+  s_18eb7e31a426d3::t_666ac48189c363 275,278-279
+  s_18eb7e31a426d3::t_1eba45a82d30da 80
+  s_18eb7e31a426d3::t_ca0e3e8ed16668 54-57,92-94,210-218,264-267,356-360,375-384,388-393,401-410,413-416,418,420-423,427,430-433,435,437,455-458,462-466,484-488,494-498,506,520,523,526,528-529,531-532,537-542,544,546,554,577-579,593-606,610-624,628-629,633-636,639-642,644-652,655-659,681-686,689-692,716-724,726-728,737-740,765-767,783-787,798-807,814-819,823-827,830-832,837-839,841-849,855-860,862-870,958-966
+  s_18eb7e31a426d3::t_dcf07004300367 608
+docs/examples/11-qr-sign-in/index.html
+  s_18eb7e31a426d3::t_a31b38a088c09f 49
+docs/examples/index.html
+  s_18eb7e31a426d3::t_a31b38a088c09f 32,34
+apps/react-native/app.json
+  s_18eb7e31a426d3::t_6eff59651afa81 1,11
+  s_18eb7e31a426d3::t_f3743ad9cc803f 2-6,9-10
+  s_18eb7e31a426d3::t_04027887ca370a 7-8
+.gitignore
+  s_18eb7e31a426d3::t_b23e33f81e7535 6-8
+example/03-recover-with-words/README.md
+  s_18eb7e31a426d3::t_a31b38a088c09f 1,3,13,48-49
+vectors/cross/swift-sodium.json
+  s_18eb7e31a426d3::t_a04a4e0b68966c 1-19
+apps/react-native/metro.config.js
+  s_18eb7e31a426d3::t_b6ba379197dd7c 1-8
+apps/ios-notifications/App/App.swift
+  s_18eb7e31a426d3::t_42f121c3cb30f7 1-23
+SPEC.md
+  s_18eb7e31a426d3::t_e78ae2d6e3fe9a 1,3-5,9,13-15,30-41,45,50-52,55-57,65,69,78,83,87,96-100
+apps/react-native/.gitignore
+  s_18eb7e31a426d3::t_6eff59651afa81 1-41
+apps/react-native/src/react-native-libsodium.d.ts
+  s_18eb7e31a426d3::t_b6ba379197dd7c 1-2
+vectors/cross/kotlin-jna.json
+  s_18eb7e31a426d3::t_aa4c9f3890308b 1-19
+.agents/decisions/001-libsodium-only.md
+  s_18eb7e31a426d3::t_8bfca83c6e04d5 13-14,20-21
+vectors/vectors.json
+  s_18eb7e31a426d3::t_6330d399a17c17 2,5-6,9-10,13-28,76-79,90,94,103,108,112-119,124,128-147,152,156-165
+apps/android-notifications/app/src/main/kotlin/xyz/ezpriv/notifications/PushReceiver.kt
+  s_18eb7e31a426d3::t_4dcca32ef1342c 1-11
+apps/react-native/README.md
+  s_18eb7e31a426d3::t_ae4c00d49ce50d 1-56
+vectors/xwing.json
+  s_18eb7e31a426d3::t_1370b528cb3c5f 1-26
+ports/README.md
+  s_18eb7e31a426d3::t_daa3cd60b785d5 1-15,17-18
+  s_18eb7e31a426d3::t_04027887ca370a 16,19
+ports/swift/Sources/EzprivOpen/OpenSealed.swift
+  s_18eb7e31a426d3::t_6f73842b2f3701 1,4,7-15,17-44
+docs/examples/03-recover-with-words/index.html
+  s_18eb7e31a426d3::t_a31b38a088c09f 6-7,31-32,42,47
+docs/examples/02-unlock-with-password/index.html
+  s_18eb7e31a426d3::t_a31b38a088c09f 78
+docs/index.html
+  s_18eb7e31a426d3::t_7f97cc0940c1e5 31,46
+  s_18eb7e31a426d3::t_a31b38a088c09f 41,51,53
+apps/android-notifications/build.gradle.kts
+  s_18eb7e31a426d3::t_4dcca32ef1342c 1-4
+apps/react-native/src/package.json
+  s_18eb7e31a426d3::t_f3743ad9cc803f 1-3
+.agents/context/commands.md
+  s_18eb7e31a426d3::t_daa3cd60b785d5 18-19,24
+  s_18eb7e31a426d3::t_7f604cb5f94672 20-23
+.github/workflows/ci.yml
+  s_18eb7e31a426d3::t_daa3cd60b785d5 73-82,86
+apps/android-notifications/app/build.gradle.kts
+  s_18eb7e31a426d3::t_4dcca32ef1342c 1-50
+docs/guide/api/index.html
+  s_18eb7e31a426d3::t_b771b15c5be2c3 121,192
+  s_18eb7e31a426d3::t_d7ffa137c9b8d5 30,35,37-39,44,46,72,79-80,122,129,136,142-143,149,157,164,169,171,177-181,190,194-195,197,199-200,202-203
+apps/android-notifications/gradlew
+  s_18eb7e31a426d3::t_7f2b74db4d928a 1-248
+ports/kotlin/build.gradle.kts
+  s_18eb7e31a426d3::t_bd2d093b262671 1-27
+ports/kotlin/src/main/kotlin/ezpriv/OpenSealed.kt
+  s_18eb7e31a426d3::t_bd2d093b262671 1-72
+docs/examples/03-recover-with-words/flow.js
+  s_18eb7e31a426d3::t_a31b38a088c09f 8,24,35
+docs/examples/01-account-setup/flow.js
+  s_18eb7e31a426d3::t_a31b38a088c09f 17,35,39,77
+.agents/context/architecture.md
+  s_18eb7e31a426d3::t_7f604cb5f94672 11,14-15,31
+  s_18eb7e31a426d3::t_8bfca83c6e04d5 7,9-10,17-18,25-26
+src/index.ts
+  s_18eb7e31a426d3::t_44af1bbd72a7fa 7,19-20,30-34,46-62,93,101-118,138-139,156-159,161-181,183-184,190-193,195-209,211-225,227,238-241,246-249,303,305,307-310,322-324,463,497-502,505-507,509-512,514-516
+apps/android-notifications/settings.gradle.kts
+  s_18eb7e31a426d3::t_4dcca32ef1342c 1-8
+docs/examples/01-account-setup/index.html
+  s_18eb7e31a426d3::t_a31b38a088c09f 7,32,42
+example/03-recover-with-words/index.ts
+  s_18eb7e31a426d3::t_a31b38a088c09f 1,52
+apps/android-notifications/README.md
+  s_18eb7e31a426d3::t_50d3908f6375f5 1-55
+apps/react-native/tsconfig.json
+  s_18eb7e31a426d3::t_f3743ad9cc803f 2-5
+  s_18eb7e31a426d3::t_6eff59651afa81 1,6
+docs/examples/04-passkey-prf/index.html
+  s_18eb7e31a426d3::t_a31b38a088c09f 76
+.agents/decisions/002-exact-pins.md
+  s_18eb7e31a426d3::t_8bfca83c6e04d5 11
+apps/ios-notifications/project.yml
+  s_18eb7e31a426d3::t_5f2a7202f3ddf6 47-66
+  s_18eb7e31a426d3::t_42f121c3cb30f7 1-46
+apps/android-notifications/gradle/wrapper/gradle-wrapper.properties
+  s_18eb7e31a426d3::t_7f2b74db4d928a 1-10
+apps/ios-notifications/README.md
+  s_18eb7e31a426d3::t_5ebd7f3a3c4f24 1-60
+apps/android-notifications/gradle.properties
+  s_18eb7e31a426d3::t_4dcca32ef1342c 1-2
+apps/ios-notifications/Tests/NotificationServiceTests.swift
+  s_18eb7e31a426d3::t_5f2a7202f3ddf6 1-64
+apps/android-notifications/app/src/main/kotlin/xyz/ezpriv/notifications/MainActivity.kt
+  s_18eb7e31a426d3::t_4dcca32ef1342c 1-19
+apps/android-notifications/gradlew.bat
+  s_18eb7e31a426d3::t_7f2b74db4d928a 1-112
+README.md
+  s_18eb7e31a426d3::t_7f604cb5f94672 81
+  s_18eb7e31a426d3::t_8bfca83c6e04d5 5,23,27-28,58-67,76-79,87,99
+  s_18eb7e31a426d3::t_37c49013b488cc 80
+apps/android-notifications/app/src/main/AndroidManifest.xml
+  s_18eb7e31a426d3::t_4dcca32ef1342c 1-16
+example/01-account-setup/README.md
+  s_18eb7e31a426d3::t_a31b38a088c09f 3
+ports/swift/Tests/EzprivOpenTests/OpenSealedTests.swift
+  s_18eb7e31a426d3::t_a04a4e0b68966c 1-2,6-11,13-15,28-130,132-197
+  s_18eb7e31a426d3::t_666ac48189c363 131
+docs/examples/11-qr-sign-in/flow.js
+  s_18eb7e31a426d3::t_a31b38a088c09f 29
+src/sodium.ts
+  s_18eb7e31a426d3::t_042c3901c15888 6,16-22
+  s_18eb7e31a426d3::t_77ce4225230b32 23-24
+docs/examples/03-recover-with-words/README.md
+  s_18eb7e31a426d3::t_a31b38a088c09f 1
+apps/react-native/package-lock.json
+  s_18eb7e31a426d3::t_4fa6af9c38ef4c 1-7500
+ports/kotlin/gradle/wrapper/gradle-wrapper.properties
+  s_18eb7e31a426d3::t_f51aeee80f3c02 1-10
+ports/kotlin/gradlew
+  s_18eb7e31a426d3::t_f55e13d4386294 1-248
+ports/kotlin/gradlew.bat
+  s_18eb7e31a426d3::t_e4265f1cd8f816 1-112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "056f0919d62e3ffc6fe259567aa0aea13b549628",
+  "prompts": {},
+  "sessions": {
+    "s_18eb7e31a426d3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cfa9db65-5ec6-4b8e-bc00-29aea3205135",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "mvargas33 <mvargas.uchile@gmail.com>"
+    }
+  }
+}
