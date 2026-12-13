@@ -1,10 +1,13 @@
-// Writes vectors/vectors.json. Derived keys are fixed; ciphertexts change on every run.
-import { writeFileSync } from "node:fs";
+// Writes vectors/vectors.json. Derived keys and `sealForUserFixed` are fixed; other ciphertexts
+// change on every run.
+import { readFileSync, writeFileSync } from "node:fs";
 import sodium from "libsodium-wrappers-sumo";
-import { createCrypto, frame, type KeyPair } from "../src/index.ts";
+import { createCrypto, frame, type Kem, type KeyPair } from "../src/index.ts";
 
 await sodium.ready;
-const c = createCrypto(sodium);
+const both: Kem[] = ["X-Wing", "X25519"];
+const c = createCrypto(sodium, { kem: "X-Wing", accept: both });
+const classic = createCrypto(sodium, { kem: "X25519", accept: both });
 const hex = (bytes: Uint8Array) => sodium.to_hex(bytes);
 const text = (value: string) => new TextEncoder().encode(value);
 const pair = (keys: KeyPair & { secret?: Uint8Array }) => ({
@@ -14,10 +17,22 @@ const pair = (keys: KeyPair & { secret?: Uint8Array }) => ({
 });
 
 const keys = {
-	user: c.createUserKeys(),
-	member: c.createUserKeys(),
-	link: c.newLinkRequest(),
+	user: classic.createUserKeys(),
+	member: classic.createUserKeys(),
+	link: classic.newLinkRequest(),
+	userXWing: c.createUserKeys(),
+	memberXWing: c.createUserKeys(),
+	linkXWing: c.newLinkRequest(),
 };
+const suites = [
+	{ kem: "X25519", user: "user", member: "member", link: "link" },
+	{
+		kem: "X-Wing",
+		user: "userXWing",
+		member: "memberXWing",
+		link: "linkXWing",
+	},
+] as const;
 const salt = sodium.from_hex("000102030405060708090a0b0c0d0e0f");
 const params = { opsLimit: 2, memLimit: 19 * 1024 * 1024 };
 const passwords = ["correct horse battery staple", "contraseña segura"];
@@ -31,8 +46,35 @@ const passwordKeys = passwords.map((password) => {
 		authKey: hex(authKey),
 	};
 });
-const words =
-	"legal winner thank year wave sausage worth useful legal winner thank yellow";
+// BIP-39's own test vectors for 16 and 24 bytes of 0x7f.
+const words = [
+	"legal winner thank year wave sausage worth useful legal winner thank yellow",
+	"legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal will",
+];
+// ezpriv's Sealed format around draft-connolly-cfrg-xwing-kem-11's first vector, with a fixed
+// nonce: the one ciphertext here that never changes.
+const [official] = JSON.parse(
+	readFileSync(new URL("../vectors/xwing.json", import.meta.url), "utf8"),
+).vectors;
+const fixedNonce = sodium.from_hex(
+	"000102030405060708090a0b0c0d0e0f1011121314151617",
+);
+const fixedValue = text("ezpriv X-Wing vector");
+const fixedSealed = new Uint8Array([
+	2,
+	...sodium.from_hex(official.ct),
+	...fixedNonce,
+	...sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
+		new Uint8Array([
+			...text(frame(["2", "ezpriv/user", "notification"])),
+			...fixedValue,
+		]),
+		"",
+		null,
+		fixedNonce,
+		sodium.from_hex(official.ss),
+	),
+]);
 const prf = sodium.from_hex(
 	"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
 );
@@ -54,12 +96,10 @@ const ids = {
 };
 
 const vectors = {
-	version: 1,
-	keys: {
-		user: pair(keys.user),
-		member: pair(keys.member),
-		link: pair(keys.link),
-	},
+	version: 2,
+	keys: Object.fromEntries(
+		Object.entries(keys).map(([name, value]) => [name, pair(value)]),
+	),
 	frame: [
 		{
 			fields: ["1", "ezpriv/row", "expense", "42"],
@@ -71,7 +111,7 @@ const vectors = {
 		},
 	],
 	passwordKeys,
-	keyFromWords: [{ words, key: hex(c.keyFromWords(words)) }],
+	keyFromWords: words.map((w) => ({ words: w, key: hex(c.keyFromWords(w)) })),
 	keyFromPrf: [{ prf: hex(prf), key: hex(c.keyFromPrf(prf)) }],
 	wrapKey: [
 		{
@@ -105,50 +145,60 @@ const vectors = {
 			),
 		},
 	],
-	sealGroupKey: [
+	sealGroupKey: suites.map((s) => ({
+		kem: s.kem,
+		groupKey: hex(groupKey),
+		groupId: ids.groupId,
+		recipient: s.member,
+		sealed: hex(
+			c.sealGroupKey({
+				groupKey,
+				groupId: ids.groupId,
+				publicKey: keys[s.member].publicKey,
+			}),
+		),
+	})),
+	sealForUser: suites.map((s) => ({
+		kem: s.kem,
+		value: hex(notification),
+		context: "notification",
+		recipient: s.user,
+		sealed: hex(
+			c.sealForUser({
+				value: notification,
+				context: "notification",
+				publicKey: keys[s.user].publicKey,
+			}),
+		),
+	})),
+	sealForUserFixed: [
 		{
-			groupKey: hex(groupKey),
-			groupId: ids.groupId,
-			recipient: "member",
-			sealed: hex(
-				c.sealGroupKey({
-					groupKey,
-					groupId: ids.groupId,
-					publicKey: keys.member.publicKey,
-				}),
-			),
-		},
-	],
-	sealForUser: [
-		{
-			value: hex(notification),
+			kem: "X-Wing",
+			source: "vectors/xwing.json, first vector",
+			publicKey: official.pk,
+			privateKey: official.seed,
+			nonce: hex(fixedNonce),
+			value: hex(fixedValue),
 			context: "notification",
-			recipient: "user",
-			sealed: hex(
-				c.sealForUser({
-					value: notification,
-					context: "notification",
-					publicKey: keys.user.publicKey,
-				}),
-			),
+			sealed: hex(fixedSealed),
 		},
 	],
-	sealForLink: [
-		{
-			channelId: ids.channelId,
-			userId: ids.userId,
-			recipient: "link",
-			sealed: hex(
-				c.sealForLink({
-					userKeys: keys.user,
-					channelId: ids.channelId,
-					userId: ids.userId,
-					linkPublicKey: keys.link.publicKey,
-					linkSecret: keys.link.secret,
-				}),
-			),
-		},
-	],
+	sealForLink: suites.map((s) => ({
+		kem: s.kem,
+		channelId: ids.channelId,
+		userId: ids.userId,
+		recipient: s.link,
+		user: s.user,
+		sealed: hex(
+			c.sealForLink({
+				userKeys: keys[s.user],
+				channelId: ids.channelId,
+				userId: ids.userId,
+				linkPublicKey: keys[s.link].publicKey,
+				linkSecret: keys[s.link].secret,
+			}),
+		),
+	})),
 };
 
 writeFileSync(

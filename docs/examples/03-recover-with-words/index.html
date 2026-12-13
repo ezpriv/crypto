@@ -3,8 +3,8 @@
 <head>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
-	<title>03 · Recover with the 12 words · ezpriv/crypto</title>
-	<meta name="description" content="A user who forgot their password types the 12 recovery words, chooses a new password and is back in, with all their data.">
+	<title>03 · Recover with the 18 words · ezpriv/crypto</title>
+	<meta name="description" content="A user who forgot their password types the 18 recovery words, chooses a new password and is back in, with all their data.">
 	<meta name="theme-color" content="#0a0f1e">
 	<link rel="canonical" href="https://ezpriv.xyz/examples/03-recover-with-words/">
 	<link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -28,8 +28,8 @@
 	<main>
 		<div class="crumbs"><a href="/examples/">Examples</a> / 03</div>
 		<span class="eyebrow">Example 03</span>
-		<h1>Recover with the 12 words</h1>
-		<p class="lead">A user who forgot their password types the 12 recovery words, chooses a new password and is back in, with all their data.</p>
+		<h1>Recover with the 18 words</h1>
+		<p class="lead">A user who forgot their password types the 18 recovery words, chooses a new password and is back in, with all their data.</p>
 		<div class="links">
 			<a class="button" href="#in-practice">In practice</a>
 			<a class="button" href="#flow">Step-by-step flow</a>
@@ -39,12 +39,12 @@
 
 		<h2 id="in-practice"><span class="section-tag">1</span>In practice</h2>
 		<div class="prose">
-			<p><strong>What the user sees.</strong> A user who forgot their password types the 12 recovery words, chooses a new password and is back in, with all their data. Behind that, the phone derives <code>key_R</code> from the words, unwraps the <code>recovery</code> wrap to get <code>key_A</code>, proves to the server that it holds <code>key_A</code>, and uploads a new <code>password</code> wrap with a new salt and <code>authKey</code>. No group key and no row is re-encrypted.</p>
+			<p><strong>What the user sees.</strong> A user who forgot their password types the 18 recovery words, chooses a new password and is back in, with all their data. Behind that, the phone derives <code>key_R</code> from the words, unwraps the <code>recovery</code> wrap to get <code>key_A</code>, proves to the server that it holds <code>key_A</code>, and uploads a new <code>password</code> wrap with a new salt and <code>authKey</code>. No group key and no row is re-encrypted.</p>
 			<p><strong>Why.</strong> Passwords get forgotten. Without a second way in, a forgotten password would lose every group and row for good, since the server can't decrypt anything.</p>
 			
 		</div>
 		<div class="two-col">
-			<div class="pros"><h3>Pros</h3><ul><li>Changing the password re-wraps one 32-byte key. Groups, rows and sealed values stay untouched, however much data the user has.</li><li>The words carry 128 random bits, so the recovery wrap is safe to hand out by email: nobody can guess the words.</li><li>Case and extra spaces don't matter, and the BIP-39 checksum catches most mistyped words before any decryption.</li><li>The sealed challenge lets the server check the phone holds <code>key_A</code> without ever seeing it.</li></ul></div>
+			<div class="pros"><h3>Pros</h3><ul><li>Changing the password re-wraps one 32-byte key. Groups, rows and sealed values stay untouched, however much data the user has.</li><li>The words carry 192 random bits, so the recovery wrap is safe to hand out by email: nobody can guess the words, even with a quantum computer.</li><li>The 12 words that version 1 made still work and give the same key, so older recovery wraps keep opening.</li><li>Case and extra spaces don't matter, and the BIP-39 checksum catches most mistyped words before any decryption.</li><li>The sealed challenge lets the server check the phone holds <code>key_A</code> without ever seeing it.</li></ul></div>
 			<div class="cons"><h3>Cons and limits</h3><ul><li><strong>The words are as good as the password.</strong> Whoever finds the paper gets <code>key_A</code>. Say so when showing them.</li><li><strong>Lost words and a lost password lose the data</strong>, unless another device or a passkey still unlocks it (<a href="/examples/04-passkey-prf/">04</a>, <a href="/examples/05-device-and-synced-copies/">05</a>).</li><li><strong>The challenge proves key possession, not identity.</strong> Anyone holding the words can reset the password. In a real app, also require a code sent to the account's email, and notify the user.</li><li><strong>Bad words only tell you the phrase is wrong,</strong> not which word. Show your own message ("check each word and their order"), and keep what the user typed out of logs and crash reports.</li><li><strong>The recovery wrap stays the same.</strong> If the words may have leaked, make new words and a new <code>recovery</code> wrap after recovering, as at sign-up (<a href="/examples/01-account-setup/">01</a>).</li></ul></div>
 		</div>
 

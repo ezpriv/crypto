@@ -4,7 +4,7 @@ import type { Sodium } from "./sodium.js";
 
 export type { Sodium } from "./sodium.js";
 
-/** First byte of every ciphertext, and the first field of every frame. See SPEC.md. */
+/** First byte of every Encrypted ciphertext, and the first field of its frame. See SPEC.md. */
 export const VERSION = 1;
 export const DEFAULT_PASSWORD_PARAMS: PasswordParams = {
 	opsLimit: 3,
@@ -16,6 +16,8 @@ const NONCE_BYTES = 24;
 const TAG_BYTES = 16;
 const SALT_BYTES = 16;
 const SEAL_BYTES = 48;
+const XWING_PUBLIC_KEY_BYTES = 1216;
+const XWING_CIPHERTEXT_BYTES = 1120;
 const ARGON2ID13 = 2; // libsodium's crypto_pwhash_ALG_ARGON2ID13
 const MIN_OPS_LIMIT = 2; // OWASP's minimum for Argon2id: t=2, m=19 MiB
 const MIN_MEM_LIMIT = 19 * 1024 * 1024;
@@ -25,6 +27,11 @@ const MAX_OPS_LIMIT = 16;
 const MAX_MEM_LIMIT = 256 * 1024 * 1024;
 const PASSWORD_CONTEXT = "ezprivpw";
 const PASSKEY_CONTEXT = "ezprivpk";
+/** `key_R`'s BLAKE2b key, by entropy length: 12 words (16 bytes) or 18 (24). */
+const RECOVERY_LABELS: Record<number, string> = {
+	16: "ezpriv recovery v1",
+	24: "ezpriv recovery v2",
+};
 
 export interface KeyPair {
 	publicKey: Uint8Array;
@@ -35,6 +42,23 @@ export interface KeyPair {
 export interface LinkRequest extends KeyPair {
 	secret: Uint8Array;
 }
+
+/** How a Sealed ciphertext reaches its recipient's key. See SPEC.md, "Suites". */
+export type Kem = "X-Wing" | "X25519";
+
+export interface Settings {
+	/** The kind of key pair `createUserKeys` and `newLinkRequest` make. Default `"X-Wing"`. */
+	kem?: Kem;
+	/** The suites this instance seals to and opens. Default `[kem]`. */
+	accept?: Kem[];
+}
+
+/** The suite byte that starts a Sealed ciphertext, and its public key length. */
+const SUITES: Record<Kem, { byte: number; publicKey: number }> = {
+	X25519: { byte: 1, publicKey: KEY_BYTES },
+	"X-Wing": { byte: 2, publicKey: XWING_PUBLIC_KEY_BYTES },
+};
+const KEMS = Object.keys(SUITES) as Kem[];
 
 export interface PasswordParams {
 	opsLimit: number;
@@ -66,16 +90,32 @@ function assertLength(name: string, bytes: Uint8Array, length: number) {
 	}
 }
 
-/** Strips and checks the version byte. */
+/** Checks the length after the first byte, then strips that byte. */
 function body(ciphertext: Uint8Array, minLength: number): Uint8Array {
-	if (ciphertext[0] !== VERSION) throw new Error("ezpriv: unsupported version");
 	if (ciphertext.length < 1 + minLength) {
 		throw new Error("ezpriv: ciphertext too short");
 	}
 	return ciphertext.subarray(1);
 }
 
-export function createCrypto(sodium: Sodium) {
+/** A public key's suite, from its length. */
+function kemOf(publicKey: Uint8Array): Kem {
+	const kem = KEMS.find((k) => SUITES[k].publicKey === publicKey.length);
+	if (!kem) throw new Error("ezpriv: publicKey must be 32 or 1216 bytes");
+	return kem;
+}
+
+export function createCrypto(sodium: Sodium, settings: Settings = {}) {
+	const kem = settings.kem ?? "X-Wing";
+	const accept = [...(settings.accept ?? [kem])];
+	if (!KEMS.includes(kem) || accept.some((k) => !KEMS.includes(k))) {
+		throw new Error("ezpriv: unknown kem");
+	}
+	if (!accept.includes(kem)) throw new Error("ezpriv: accept must include kem");
+	const accepted = (k: Kem) => {
+		if (!accept.includes(k)) throw new Error("ezpriv: suite not accepted");
+	};
+
 	const kdf = (id: number, context: string, key: Uint8Array) =>
 		sodium.crypto_kdf_derive_from_key(KEY_BYTES, id, context, key);
 
@@ -95,6 +135,8 @@ export function createCrypto(sodium: Sodium) {
 
 	function decrypt(ciphertext: Uint8Array, key: Uint8Array, fields: string[]) {
 		assertLength("key", key, KEY_BYTES);
+		if (ciphertext[0] !== VERSION)
+			throw new Error("ezpriv: unsupported version");
 		const rest = body(ciphertext, NONCE_BYTES + TAG_BYTES);
 		const ad = frame([String(VERSION), ...fields]);
 		try {
@@ -111,31 +153,78 @@ export function createCrypto(sodium: Sodium) {
 	}
 
 	function seal(value: Uint8Array, publicKey: Uint8Array, fields: string[]) {
-		assertLength("publicKey", publicKey, KEY_BYTES);
-		const header = utf8(frame([String(VERSION), ...fields]));
-		let box: Uint8Array;
+		const suite = kemOf(publicKey);
+		accepted(suite);
+		const { byte } = SUITES[suite];
+		const plaintext = concat(utf8(frame([String(byte), ...fields])), value);
 		try {
-			box = sodium.crypto_box_seal(concat(header, value), publicKey);
+			if (suite === "X25519") {
+				return concat(
+					Uint8Array.of(byte),
+					sodium.crypto_box_seal(plaintext, publicKey),
+				);
+			}
+			const { ciphertext, sharedSecret } =
+				sodium.crypto_kem_xwing_enc(publicKey);
+			const nonce = sodium.randombytes_buf(NONCE_BYTES);
+			return concat(
+				Uint8Array.of(byte),
+				ciphertext,
+				nonce,
+				sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
+					plaintext,
+					"",
+					null,
+					nonce,
+					sharedSecret,
+				),
+			);
 		} catch {
-			// libsodium refuses small-order keys (32 zero bytes, for one) with its own message.
+			// libsodium refuses small-order X25519 keys (32 zero bytes, for one) and X-Wing keys whose
+			// X25519 half is one or whose ML-KEM half is out of range, each with its own message.
 			throw new Error("ezpriv: invalid public key");
 		}
-		return concat(Uint8Array.of(VERSION), box);
 	}
 
 	function open(sealed: Uint8Array, keyPair: KeyPair, fields: string[]) {
-		const box = body(sealed, SEAL_BYTES);
+		const suite = KEMS.find((k) => SUITES[k].byte === sealed[0]);
+		if (!suite) throw new Error("ezpriv: unsupported version");
+		accepted(suite);
+		assertLength("privateKey", keyPair.privateKey, KEY_BYTES);
 		let opened: Uint8Array;
-		try {
-			opened = sodium.crypto_box_seal_open(
-				box,
-				keyPair.publicKey,
-				keyPair.privateKey,
+		if (suite === "X25519") {
+			const box = body(sealed, SEAL_BYTES);
+			try {
+				opened = sodium.crypto_box_seal_open(
+					box,
+					keyPair.publicKey,
+					keyPair.privateKey,
+				);
+			} catch {
+				throw new Error("ezpriv: cannot open");
+			}
+		} else {
+			const rest = body(
+				sealed,
+				XWING_CIPHERTEXT_BYTES + NONCE_BYTES + TAG_BYTES,
 			);
-		} catch {
-			throw new Error("ezpriv: cannot open");
+			const nonceEnd = XWING_CIPHERTEXT_BYTES + NONCE_BYTES;
+			try {
+				opened = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
+					null,
+					rest.subarray(nonceEnd),
+					"",
+					rest.subarray(XWING_CIPHERTEXT_BYTES, nonceEnd),
+					sodium.crypto_kem_xwing_dec(
+						rest.subarray(0, XWING_CIPHERTEXT_BYTES),
+						keyPair.privateKey,
+					),
+				);
+			} catch {
+				throw new Error("ezpriv: cannot open");
+			}
 		}
-		const header = utf8(frame([String(VERSION), ...fields]));
+		const header = utf8(frame([String(SUITES[suite].byte), ...fields]));
 		if (
 			opened.length < header.length ||
 			header.some((byte, i) => opened[i] !== byte)
@@ -146,12 +235,18 @@ export function createCrypto(sodium: Sodium) {
 	}
 
 	function newKeyPair(): KeyPair {
-		const { publicKey, privateKey } = sodium.crypto_box_keypair();
+		const { publicKey, privateKey } =
+			kem === "X25519"
+				? sodium.crypto_box_keypair()
+				: sodium.crypto_kem_xwing_keypair();
 		return { publicKey, privateKey };
 	}
 
 	return {
-		/** A user's X25519 key pair. The private key is `key_A`. */
+		/** What this instance makes, seals to and opens. */
+		settings: Object.freeze({ kem, accept: Object.freeze(accept) }),
+
+		/** A user's key pair, of kind `settings.kem`. The private key (32 bytes) is `key_A`. */
 		createUserKeys: newKeyPair,
 
 		/** A random 32-byte key for one group's rows. */
@@ -205,11 +300,14 @@ export function createCrypto(sodium: Sodium) {
 			};
 		},
 
-		/** 12 English BIP-39 words carrying 128 random bits. */
+		/** 18 English BIP-39 words carrying 192 random bits. */
 		newRecoveryWords: () =>
-			entropyToMnemonic(sodium.randombytes_buf(16), wordlist),
+			entropyToMnemonic(sodium.randombytes_buf(24), wordlist),
 
-		/** `key_R` from the 12 words. Throws on an unknown word or a bad checksum. */
+		/**
+		 * `key_R` from 18 words, or from the 12 that earlier versions made.
+		 * Throws on an unknown word, a bad checksum or another count.
+		 */
 		keyFromWords(words: string): Uint8Array {
 			let entropy: Uint8Array;
 			try {
@@ -221,12 +319,9 @@ export function createCrypto(sodium: Sodium) {
 				// @scure/bip39's messages can quote a mistyped word, which is part of a secret.
 				throw new Error("ezpriv: invalid recovery words");
 			}
-			assertLength("recovery entropy", entropy, 16);
-			return sodium.crypto_generichash(
-				KEY_BYTES,
-				entropy,
-				utf8("ezpriv recovery v1"),
-			);
+			const label = RECOVERY_LABELS[entropy.length];
+			if (!label) throw new Error("ezpriv: invalid recovery words");
+			return sodium.crypto_generichash(KEY_BYTES, entropy, utf8(label));
 		},
 
 		/** `key_F` from a passkey's 32-byte PRF output. */
@@ -365,7 +460,7 @@ export function createCrypto(sodium: Sodium) {
 			linkSecret: Uint8Array;
 		}): Uint8Array {
 			assertLength("privateKey", userKeys.privateKey, KEY_BYTES);
-			assertLength("publicKey", userKeys.publicKey, KEY_BYTES);
+			kemOf(userKeys.publicKey);
 			const fields = ["ezpriv/link", channelId, userId];
 			return seal(
 				encrypt(
@@ -399,18 +494,26 @@ export function createCrypto(sodium: Sodium) {
 				linkKeys.secret,
 				fields,
 			);
-			assertLength("linked keys", keys, 2 * KEY_BYTES);
+			if (
+				keys.length !== 2 * KEY_BYTES &&
+				keys.length !== KEY_BYTES + XWING_PUBLIC_KEY_BYTES
+			) {
+				throw new Error("ezpriv: linked keys must be 64 or 1248 bytes");
+			}
 			const privateKey = keys.slice(0, KEY_BYTES);
 			const publicKey = keys.slice(KEY_BYTES);
-			// ponytail: a seal round trip proves the pair matches; use crypto_scalarmult_base
-			// once react-native-libsodium has it on native.
+			// ponytail: a seal round trip proves the pair matches, for both suites; no derive-public-key
+			// call exists for X-Wing in libsodium's bindings.
+			const probe = ["ezpriv/link-check"];
 			try {
-				sodium.crypto_box_seal_open(
-					sodium.crypto_box_seal(new Uint8Array(0), publicKey),
-					publicKey,
-					privateKey,
+				open(
+					seal(new Uint8Array(0), publicKey, probe),
+					{ privateKey, publicKey },
+					probe,
 				);
-			} catch {
+			} catch (error) {
+				if ((error as Error).message === "ezpriv: suite not accepted")
+					throw error;
 				throw new Error("ezpriv: linked keys don't match");
 			}
 			return { privateKey, publicKey };

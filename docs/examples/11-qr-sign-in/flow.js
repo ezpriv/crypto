@@ -26,7 +26,7 @@ export default {
 			title: "One-time keys",
 			at: "computer",
 			call: "ez.newLinkRequest()",
-			text: "A one-time key pair and a 32-byte secret. The private key never leaves this browser.",
+			text: "A one-time X-Wing key pair and a 32-byte secret. The private key never leaves this browser.",
 			add: {
 				computer: [
 					"secret:link private key",

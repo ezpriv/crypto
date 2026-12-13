@@ -1,0 +1,11 @@
+{
+	"expo": {
+		"name": "ezpriv checks",
+		"slug": "ezpriv-device-checks",
+		"version": "1.0.0",
+		"orientation": "portrait",
+		"ios": { "bundleIdentifier": "xyz.ezpriv.checks" },
+		"android": { "package": "xyz.ezpriv.checks" },
+		"plugins": ["react-native-libsodium"]
+	}
+}

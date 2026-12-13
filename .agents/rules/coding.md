@@ -4,7 +4,7 @@
 - Never implement a primitive. Every cryptographic operation is a libsodium call listed in `interface Sodium` (`src/sodium.ts`). Adding a call means checking that `react-native-libsodium` exposes it on native with the same signature ([decision 001](../decisions/001-libsodium-only.md)).
 - Any change to what bytes are written updates `SPEC.md`, regenerates `vectors/vectors.json` (`pnpm vectors`) and gets a new label or version byte, so old and new ciphertexts can't be confused. Derived keys must not change unless that's the point of the change.
 - Every way a ciphertext can be refused (wrong key, context, ids, version, a changed byte, bad lengths) has a test in `test/crypto.test.ts`.
-- Check input lengths before calling libsodium (`assertLength`); ports check them too, since lazysodium and swift-sodium pass them to C.
+- Check input lengths before calling libsodium (`assertLength`); ports check them too, since they call libsodium's C functions directly.
 - Throw `Error("ezpriv: …")` with a constant message, and replace libsodium's errors so messages are the same on every runtime.
 
 ## Code
