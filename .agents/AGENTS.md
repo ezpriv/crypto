@@ -13,3 +13,4 @@
 
 # Improvements
 Planned work, one STAR objective per file (Situation, Task, Why, Action, Result). Not implemented yet; delete a file once it ships and the context docs describe it.
+- improvements/003-key-transparency.md — when adding a key log, inclusion proofs, tree heads or anything that makes a swapped public key visible
