@@ -51,7 +51,7 @@ const recoveryWrap = ez.wrapKey({ key: user.privateKey, wrappingKey: ez.keyFromW
 
 ## Cons and limits
 
-- **Offline guessing.** Whoever holds the salt, the parameters and the password wrap (the server, or anyone who breaches it) can try passwords offline. Argon2id makes each guess slow, not impossible: require long passwords.
+- **Offline guessing.** Whoever holds the salt, the parameters and the password wrap (the server, or anyone who breaches it) can try passwords offline. Argon2id makes each guess slow, not impossible: the app must refuse weak passwords ([README, Passwords](../../README.md#passwords)), or offer a passkey ([04](../04-passkey-prf)).
 - **Losing every way in loses the data.** If the user forgets the password, loses the words and has no unlocked device or passkey, nobody can open `key_A`, the server included. Ask the user to type back a few of the words before finishing sign-up.
 - **Argon2id costs the phone time and memory:** 64 MiB and 3 passes by default. The parameters are stored with the salt, so they can be raised later by re-wrapping at the next sign-in.
 - **The public key isn't authenticated.** An active server could hand other users a key of its own in place of this one ([SPEC.md, Limits](../../SPEC.md#limits)).
