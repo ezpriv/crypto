@@ -34,6 +34,7 @@ for (const [itemId, item] of Object.entries(list)) {
 	const data = ez.encryptRow({
 		value,
 		groupKey: listKey,
+		keyVersion: 1,
 		table: "list_item",
 		rowId: itemId,
 	});
@@ -53,6 +54,7 @@ function openList(href: string) {
 				ez.decryptRow({
 					encrypted: data,
 					groupKey: key,
+					keyVersion: 1,
 					table: "list_item",
 					rowId: itemId,
 				}),

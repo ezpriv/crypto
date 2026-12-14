@@ -19,11 +19,19 @@ const people = {
 	carla: ez.createUserKeys(),
 };
 type Name = keyof typeof people;
+// Members check Ana's signing key once (see 06); every key version she seals is signed by it.
+const anaSigner = ez.signingKeys(people.ana);
 
 function shareKey(version: number, groupKey: Uint8Array, userIds: Name[]) {
 	for (const userId of userIds) {
 		const { publicKey } = people[userId];
-		const sealed = ez.sealGroupKey({ groupKey, groupId, publicKey });
+		const sealed = ez.sealGroupKey({
+			groupKey,
+			groupId,
+			keyVersion: version,
+			publicKey,
+			signer: anaSigner,
+		});
 		groupKeys.set(`${groupId}/${version}/${userId}`, sealed);
 	}
 }
@@ -36,6 +44,7 @@ function addRecord(
 	const data = ez.encryptRow({
 		value: text(value),
 		groupKey,
+		keyVersion: version,
 		table: "records",
 		rowId,
 	});
@@ -63,7 +72,17 @@ function keysFor(userId: Name) {
 		const [group, version, owner] = id.split("/");
 		if (group !== groupId || owner !== userId) continue;
 		const keyPair = people[userId];
-		keys.set(Number(version), ez.openGroupKey({ sealed, groupId, keyPair }));
+		const keyVersion = Number(version);
+		keys.set(
+			keyVersion,
+			ez.openGroupKey({
+				sealed,
+				groupId,
+				keyVersion,
+				keyPair,
+				signerPublicKey: anaSigner.publicKey,
+			}),
+		);
 	}
 	return keys;
 }
@@ -72,7 +91,13 @@ function readAll(keys: Map<number, Uint8Array>) {
 		const groupKey = keys.get(row.keyVersion);
 		if (!groupKey) throw new Error(`no key for version ${row.keyVersion}`);
 		return read(
-			ez.decryptRow({ encrypted: row.data, groupKey, table: "records", rowId }),
+			ez.decryptRow({
+				encrypted: row.data,
+				groupKey,
+				keyVersion: row.keyVersion,
+				table: "records",
+				rowId,
+			}),
 		);
 	});
 }
@@ -93,6 +118,7 @@ assert.throws(
 		ez.decryptRow({
 			encrypted: checklist,
 			groupKey: carlasKeys.get(1) ?? new Uint8Array(),
+			keyVersion: 2,
 			table: "records",
 			rowId: "rec_2",
 		}),
@@ -104,9 +130,23 @@ assert.throws(
 		ez.openGroupKey({
 			sealed: groupKeys.get(`${groupId}/2/ben`) ?? new Uint8Array(),
 			groupId,
+			keyVersion: 2,
 			keyPair: people.carla,
+			signerPublicKey: anaSigner.publicKey,
 		}),
 	/ezpriv: cannot open/,
+);
+// The server relabels Ben's version 2 copy as version 1: the version is bound, so it's refused.
+assert.throws(
+	() =>
+		ez.openGroupKey({
+			sealed: groupKeys.get(`${groupId}/2/ben`) ?? new Uint8Array(),
+			groupId,
+			keyVersion: 1,
+			keyPair: people.ben,
+			signerPublicKey: anaSigner.publicKey,
+		}),
+	/ezpriv: wrong context/,
 );
 server.show();
 console.log("\n✓ 08 member removal");

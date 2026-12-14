@@ -28,6 +28,7 @@ records.set(
 	ez.encryptRow({
 		value: text("Meeting notes"),
 		groupKey,
+		keyVersion: 1,
 		table: "records",
 		rowId: "rec_1",
 	}),
@@ -59,17 +60,29 @@ const joined = join(url.pathname, "carla");
 
 // Before keeping the key, check it opens the group's rows: a changed link fails here.
 const readRow = (key: Uint8Array, [rowId, encrypted]: [string, Uint8Array]) =>
-	read(ez.decryptRow({ encrypted, groupKey: key, table: "records", rowId }));
+	read(
+		ez.decryptRow({
+			encrypted,
+			groupKey: key,
+			keyVersion: 1,
+			table: "records",
+			rowId,
+		}),
+	);
 const rows = joined.rows.map((row) => readRow(keyFromLink, row));
 assert.deepEqual(rows, ["Meeting notes"]);
 
-// Carla seals the key to herself, so her other devices get it like any member's.
+// Carla seals the key to herself, signed by herself, so her other devices get it like any
+// member's. Other members only accept keys sealed by members they checked, so the link is the
+// one way in that skips that check: whoever holds it is trusted.
 groupKeys.set(
 	`${joined.groupId}/carla`,
 	ez.sealGroupKey({
 		groupKey: keyFromLink,
 		groupId: joined.groupId,
+		keyVersion: 1,
 		publicKey: carla.publicKey,
+		signer: ez.signingKeys(carla),
 	}),
 );
 show("Carla's app shows", rows);

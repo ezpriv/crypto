@@ -1,6 +1,6 @@
 # 12 · Live list by link
 
-**Feature.** One person shares a list by link (tasks, a sign-up sheet, anything with items). Whoever opens it sees the items, takes some, and everyone sees who took what, live. Behind that, the list gets its own key, which travels in the link's fragment like an invite ([07](../07-invite-link)). Item contents are encrypted with `encryptRow` (table `list_item`). Assignments (item id ↔ user id) stay plain, so taking an item is an ordinary write with no cryptography.
+**Feature.** One person shares a list by link (tasks, a sign-up sheet, anything with items). Whoever opens it sees the items, takes some, and everyone sees who took what, live. Behind that, the list gets its own key, which travels in the link's fragment like an invite ([07](../07-invite-link)). Item contents are encrypted with `encryptRow` (table `list_item`, key version 1). Assignments (item id ↔ user id) stay plain, so taking an item is an ordinary write with no cryptography.
 
 **Why.** Collaborative lists need to be instant and work for people who just opened a link. Encrypting the items keeps the content private, and keeping assignments plain keeps the live part simple and fast.
 
@@ -12,7 +12,7 @@ sequenceDiagram
     participant Server
     participant Ben as Ben's phone
     Ana->>Ana: newGroupKey for this list
-    Ana->>Ana: encryptRow per item, table list_item and the item id
+    Ana->>Ana: encryptRow per item, table list_item, the item id and keyVersion 1
     Ana->>Server: listId and encrypted items
     Ana-->>Ben: link /l/listId#35;k=list key
     Ben->>Server: GET /l/listId, never the #35;k= part
@@ -29,8 +29,11 @@ From [`index.ts`](index.ts):
 
 ```ts
 const listKey = ez.newGroupKey();
-const data = ez.encryptRow({ value: text(JSON.stringify(item)), groupKey: listKey, table: "list_item", rowId: itemId });
+const data = ez.encryptRow({ value, groupKey: listKey, keyVersion: 1, table: "list_item", rowId: itemId });
 const link = `https://app.example.com/l/${listId}#k=${toB64url(listKey)}`;
+
+// anyone with the link
+ez.decryptRow({ encrypted: data, groupKey: key, keyVersion: 1, table: "list_item", rowId: itemId });
 
 // taking an item: no cryptography
 assignments.set("item_1", "ben");
@@ -39,13 +42,14 @@ assignments.set("item_1", "ben");
 | Function | Spec |
 |---|---|
 | `newGroupKey` | [Primitives](../../SPEC.md#primitives) |
-| `encryptRow`, `decryptRow` | [Ciphertexts](../../SPEC.md#ciphertexts) |
+| `encryptRow`, `decryptRow` | [Ciphertexts](../../SPEC.md#ciphertexts), [Padding](../../SPEC.md#padding) |
 
 ## Pros
 
 - Anyone with the link reads the list, and taking an item is a plain realtime write.
 - The server never sees what the items say.
 - Items are bound to their ids: swapping two items' ciphertexts, to change who does what, is refused.
+- Items are padded, so the server sees a size bucket, not each item's exact length.
 - One key per list: a leaked link exposes one list, not the user's other data.
 
 ## Cons and limits
