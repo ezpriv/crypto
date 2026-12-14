@@ -39,13 +39,13 @@
 
 		<h2 id="in-practice"><span class="section-tag">1</span>In practice</h2>
 		<div class="prose">
-			<p><strong>What the user sees.</strong> A member shares a link to the group. Whoever opens it joins and sees the group's shared data, without the creator having to approve each person. Behind that, the link is <code>https://app.example.com/invite/&lt;token&gt;#k=&lt;group key&gt;</code>. Browsers never send the part after <code>#</code> (the fragment) to the server, so the server sees the token, never the key. The joiner's app reads the key from the fragment, checks it opens the rows, and seals it to its own public key with <code>sealGroupKey</code>.</p>
+			<p><strong>What the user sees.</strong> A member shares a link to the group. Whoever opens it joins and sees the group's shared data, without the creator having to approve each person. Behind that, the link is <code>https://app.example.com/invite/&lt;token&gt;#k=&lt;group key&gt;</code>. Browsers never send the part after <code>#</code> (the fragment) to the server, so the server sees the token, never the key. The joiner's app reads the key from the fragment, checks it opens the rows, and seals it to its own public key with <code>sealGroupKey</code>, signed with its own signing key.</p>
 			<p><strong>Why.</strong> Sealing the key to a new member needs their public key, so an existing member would have to be online after they join. A link carries the key itself and works at once.</p>
 			
 		</div>
 		<div class="two-col">
-			<div class="pros"><h3>Pros</h3><ul><li>No member has to be online when someone joins.</li><li>The server, its logs and its proxies see the token, never the key. Someone with only the token can join the group on the server but can't read it.</li><li>The joiner checks the key opens the rows before keeping it, so a changed link is caught.</li></ul></div>
-			<div class="cons"><h3>Cons and limits</h3><ul><li><strong>The link is the key.</strong> Anyone who sees the full link (a chat app that isn't end-to-end encrypted, a screenshot, browser history and its sync) can read the group. Make tokens single-use or expiring, and rotate the key when it matters (<a href="/examples/08-member-removal/">08</a>).</li><li><strong>The web app reads the fragment with JavaScript the server serves.</strong> A malicious or compromised server could ship a page that sends the fragment home. This holds for every web version of an end-to-end encrypted app.</li><li><strong>Link previews:</strong> chat apps fetch the URL to build a preview. They don't send the fragment, but they store the whole message.</li><li><strong>An active server can read group data</strong> in other ways (<a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#limits">SPEC.md, Limits</a>).</li></ul></div>
+			<div class="pros"><h3>Pros</h3><ul><li>No member has to be online when someone joins.</li><li>The server, its logs and its proxies see the token, never the key. Someone with only the token can join the group on the server but can't read it.</li><li>The joiner checks the key opens the rows before keeping it, so a changed link is caught. Rows carry a key commitment, so no other key opens them.</li></ul></div>
+			<div class="cons"><h3>Cons and limits</h3><ul><li><strong>The link is the key.</strong> Anyone who sees the full link (a chat app that isn't end-to-end encrypted, a screenshot, browser history and its sync) can read the group. Make tokens single-use or expiring, and rotate the key when it matters (<a href="/examples/08-member-removal/">08</a>).</li><li><strong>The web app reads the fragment with JavaScript the server serves.</strong> A malicious or compromised server could ship a page that sends the fragment home. This holds for every web version of an end-to-end encrypted app.</li><li><strong>Link previews:</strong> chat apps fetch the URL to build a preview. They don't send the fragment, but they store the whole message.</li><li><strong>The link skips the signature check.</strong> Members accept a group key only when a member they checked signed it (<a href="/examples/06-group-rows/">06</a>). Carla signs her own copy with her own key, so whoever holds the link is trusted, whoever they are. Other members still see Carla's fingerprint and can check it.</li><li><strong>A server that tampers has other ways in:</strong> it can hand out its own key pair as a member's until members compare fingerprints (<a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#limits">SPEC.md, Limits</a>).</li></ul></div>
 		</div>
 
 		<h2 id="flow"><span class="section-tag">2</span>Step-by-step flow</h2>
@@ -61,12 +61,18 @@
 
 // Carla&#x27;s app
 const url = new URL(link);
-const groupKey = fromB64url(new URLSearchParams(url.hash.slice(1)).get(&quot;k&quot;) ?? &quot;&quot;);
-const { groupId, rows } = join(url.pathname, &quot;carla&quot;); // the server only ever sees this path
-ez.decryptRow({ encrypted, groupKey, table: &quot;records&quot;, rowId }); // refused if the key was changed
-const sealed = ez.sealGroupKey({ groupKey, groupId, publicKey: carla.publicKey });</code></pre>
+const keyFromLink = fromB64url(new URLSearchParams(url.hash.slice(1)).get(&quot;k&quot;) ?? &quot;&quot;);
+const joined = join(url.pathname, &quot;carla&quot;); // the server only ever sees this path
+ez.decryptRow({ encrypted, groupKey: keyFromLink, keyVersion: 1, table: &quot;records&quot;, rowId }); // refused if the key was changed
+ez.sealGroupKey({
+	groupKey: keyFromLink,
+	groupId: joined.groupId,
+	keyVersion: 1,
+	publicKey: carla.publicKey,
+	signer: ez.signingKeys(carla),
+});</code></pre>
 <p>The server's request log holds <code>GET /invite/&lt;token&gt;</code>, never the key.</p>
-<div class="table-wrap"><table><thead><tr><th>Function</th><th>Spec</th></tr></thead><tbody><tr><td><code>encryptRow</code>, <code>decryptRow</code></td><td><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Ciphertexts</a></td></tr><tr><td><code>sealGroupKey</code></td><td><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Ciphertexts</a></td></tr></tbody></table></div>
+<div class="table-wrap"><table><thead><tr><th>Function</th><th>Spec</th></tr></thead><tbody><tr><td><code>encryptRow</code>, <code>decryptRow</code></td><td><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Ciphertexts</a></td></tr><tr><td><code>sealGroupKey</code>, <code>signingKeys</code></td><td><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Ciphertexts</a>, <a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#signatures">Signatures</a></td></tr></tbody></table></div>
 			<h3>Run it</h3>
 			<pre><code class="language-bash">git clone https://github.com/ezpriv/crypto.git &amp;&amp; cd crypto
 pnpm install &amp;&amp; pnpm build

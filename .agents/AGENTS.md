@@ -13,4 +13,3 @@
 
 # Improvements
 Planned work, one STAR objective per file (Situation, Task, Why, Action, Result). Not implemented yet; delete a file once it ships and the context docs describe it.
-- improvements/001-signed-keys.md — when adding signatures, key fingerprints or anything that protects against a server that tampers

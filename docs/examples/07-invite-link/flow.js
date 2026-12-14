@@ -85,8 +85,8 @@ export default {
 			from: "carla",
 			to: "server",
 			carry: "cipher:sealed for Carla",
-			call: "ez.sealGroupKey({ groupKey, groupId, publicKey: carla.publicKey })",
-			text: "Now her other devices get the key like any member's.",
+			call: "ez.sealGroupKey({ groupKey, groupId, keyVersion: 1, publicKey: carla.publicKey, signer: ez.signingKeys(carla) })",
+			text: "Signed by herself, so her other devices get the key like any member's. The link skips the check of who sealed it: whoever holds it is trusted.",
 			add: { server: ["cipher:sealed for Carla"] },
 		},
 		{

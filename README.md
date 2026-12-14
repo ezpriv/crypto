@@ -3,9 +3,10 @@
 End-to-end encryption for apps, built only on [libsodium](https://doc.libsodium.org). Docs and animated examples: **[ezpriv.xyz](https://ezpriv.xyz)**. It gives an app the pieces to keep its users' data unreadable to its own server:
 
 - a post-quantum key pair per user ([X-Wing](https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/): ML-KEM-768 + X25519, NIST category 3), and several ways to unlock the private key: password, 18 recovery words, passkey (PRF), or another of the user's devices;
-- a key per group, sealed to each member;
-- encrypted rows bound to their table and id;
-- values the server seals to a user (incoming data, push notifications) that only the user can open;
+- a key per group, sealed to each member and signed by whoever sealed it, with fingerprints members compare;
+- encrypted rows, padded, bound to their table, id and key version, and a signed list of them so a hidden row shows;
+- values the server or another user seals to a user (incoming data, push notifications), optionally signed, that only the user can open;
+- moving a user to a new key pair after a password or recovery words leak (`rotateUserKeys`);
 - linking a new browser from a phone by QR code.
 
 It writes no cryptography of its own: every primitive is libsodium's, and this package only fixes how they are combined. The byte format is in [SPEC.md](SPEC.md).
@@ -44,14 +45,18 @@ const { keyP, authKey } = ez.passwordKeys({ password, salt });
 const passwordWrap = ez.wrapKey({ key: user.privateKey, wrappingKey: keyP, userId, kind: "password" });
 const words = ez.newRecoveryWords(); // show once
 const recoveryWrap = ez.wrapKey({ key: user.privateKey, wrappingKey: ez.keyFromWords(words), userId, kind: "recovery" });
-// Store user.publicKey, salt, passwordWrap and recoveryWrap on the server. Send authKey at sign-in, never the password.
+const identity = ez.signIdentity({ userKeys: user, userId }); // signingPublicKey and signature
+// Store user.publicKey, identity, salt, passwordWrap and recoveryWrap on the server.
+// Send authKey at sign-in, never the password.
 
-// A group and its rows.
+// A group and its rows. Members accept a group key only from a signer they checked.
+const signer = ez.signingKeys(user);
 const groupKey = ez.newGroupKey();
-const forMember = ez.sealGroupKey({ groupKey, groupId, publicKey: memberPublicKey });
-const encrypted = ez.encryptRow({ value: bytes, groupKey, table: "records", rowId });
+const forMember = ez.sealGroupKey({ groupKey, groupId, keyVersion: 1, publicKey: memberPublicKey, signer });
+const encrypted = ez.encryptRow({ value: bytes, groupKey, keyVersion: 1, table: "records", rowId });
+const opened = ez.openGroupKey({ sealed: forMember, groupId, keyVersion: 1, keyPair: member, signerPublicKey });
 
-// On the server: seal something only the user can read.
+// On the server: seal something only the user can read. Another user can add `signer`.
 const sealed = ez.sealForUser({ value: bytes, context: "notification", publicKey: user.publicKey });
 ```
 
@@ -69,6 +74,18 @@ Every function takes and returns `Uint8Array`. Encoding (base64, JSON) is up to 
 
 [`example/`](example) has a runnable example for each use case (sign-up, unlock, recovery, passkeys, groups, invites, push notifications, QR sign-in and more), each with a README on its flow, pros and limits.
 
+## Passwords
+
+**Apps must enforce strong passwords before calling `passwordKeys`.** The server receives `authKey`, which comes from the same Argon2id output that unlocks `key_A`, so it (or anyone who copies its database) can try guesses offline, as fast as its hardware runs Argon2id, with no rate limit. A guessed password gives `key_A` and every group key sealed to it. The server never sees the password, so this check can only run in the app:
+
+- At least 12 characters, longer passphrases encouraged; no maximum below 64.
+- Refuse passwords from breach lists, for example through [Have I Been Pwned's range API](https://haveibeenpwned.com/API/v3#PwnedPasswords), which only receives the first 5 hex characters of the password's SHA-1.
+- Refuse passwords built from the user's name, email or the app's name, and estimate strength with a checker such as zxcvbn, refusing low scores rather than only warning.
+- Offer passkeys (example 04): they can't be guessed and can't be phished.
+- If a password may have leaked, `rotateUserKeys` moves the user to a new `key_A` (example 03); changing the password alone doesn't.
+
+The library itself only refuses weak Argon2id parameters, not weak passwords.
+
 ## Other languages
 
 The iOS Notification Service Extension and the Android notification service can't run JavaScript, so `ports/` has a small `openSealed` for each:
@@ -76,7 +93,7 @@ The iOS Notification Service Extension and the Android notification service can'
 - [`ports/swift`](ports/swift): a Swift package on [swift-sodium](https://github.com/jedisct1/swift-sodium) 0.12.0 (`swift test`).
 - [`ports/kotlin`](ports/kotlin): a Gradle project on [JNA](https://github.com/java-native-access/jna) and libsodium 1.0.22 (`./gradlew test`).
 
-Both open suites `0x01` and `0x02`. They're tested against the X-Wing draft's vectors, `vectors/vectors.json`, and what the other implementations sealed: each seals to the same keys into [`vectors/cross/`](vectors/cross), and every implementation opens every file. See [ports/README.md](ports/README.md).
+Both open suites `0x01` and `0x02`, unsigned or signed sealed values, and check the padding. They're tested against the X-Wing draft's vectors, `vectors/vectors.json`, and what the other implementations sealed: each seals to the same keys into [`vectors/cross/`](vectors/cross), and every implementation opens every file. See [ports/README.md](ports/README.md).
 
 [`apps/`](apps) runs all of this on phones: a React Native app that runs ezpriv's use cases and vectors on iOS and Android, and two notification apps that open sealed pushes with the Swift and Kotlin ports. Each has a README with its flow and how it's verified.
 
@@ -94,10 +111,11 @@ pnpm vectors       # regenerate vectors/vectors.json
 
 See [SECURITY.md](SECURITY.md) to report a vulnerability, and the "Limits" section of [SPEC.md](SPEC.md) for what this library does not protect against. It has not been audited.
 
-Two limits to know before building on it:
+Limits to know before building on it:
 
-- **Post-quantum for confidentiality, not authenticity.** X-Wing keeps recorded ciphertexts safe from a future quantum computer. Nothing is signed yet (next point).
-- **It protects against a server that reads, not yet one that tampers.** Group keys and public keys aren't signed, so a server that actively swaps them can read a group's data. Signatures are planned.
+- **Weak passwords give the server `key_A`.** See "Passwords" above.
+- **Post-quantum for confidentiality, not authenticity.** X-Wing keeps recorded ciphertexts safe from a future quantum computer. Signatures are Ed25519, classical.
+- **Signatures help only once members check each other's keys.** A server can still hand out its own key pair as a member's. Show each user's `fingerprint` and let members compare it, and warn when one changes.
 - **Linking a browser hands over the private key.** Before calling `sealForLink`, show a confirmation on the phone ("Link a new browser to your account?"), and in the browser compare the `publicKey` that `openLink` returns with the account's. Put both `publicKey` and `secret` from `newLinkRequest` in the QR code, never send the secret to the server, and treat the QR code as secret until it's used: a photo of it is enough to forge a link.
 
 ## License

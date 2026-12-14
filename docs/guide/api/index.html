@@ -28,7 +28,7 @@
 		<span class="eyebrow">Guide</span>
 		<h1>API reference</h1>
 		<p class="lead">One entry point, <code>createCrypto(sodium, settings?)</code>, returns every function. Each takes and returns <code>Uint8Array</code>, and a function with more than three inputs takes one object.</p>
-		<ul class="toc"><li><a href="#createCrypto"><code>createCrypto</code></a></li><li><a href="#createUserKeys"><code>createUserKeys</code></a></li><li><a href="#newGroupKey"><code>newGroupKey</code></a></li><li><a href="#newSalt"><code>newSalt</code></a></li><li><a href="#passwordKeys"><code>passwordKeys</code></a></li><li><a href="#newRecoveryWords"><code>newRecoveryWords</code></a></li><li><a href="#keyFromWords"><code>keyFromWords</code></a></li><li><a href="#keyFromPrf"><code>keyFromPrf</code></a></li><li><a href="#wrapKey"><code>wrapKey</code></a></li><li><a href="#unwrapKey"><code>unwrapKey</code></a></li><li><a href="#encryptRow"><code>encryptRow</code></a></li><li><a href="#decryptRow"><code>decryptRow</code></a></li><li><a href="#sealGroupKey"><code>sealGroupKey</code></a></li><li><a href="#openGroupKey"><code>openGroupKey</code></a></li><li><a href="#sealForUser"><code>sealForUser</code></a></li><li><a href="#openSealed"><code>openSealed</code></a></li><li><a href="#newLinkRequest"><code>newLinkRequest</code></a></li><li><a href="#sealForLink"><code>sealForLink</code></a></li><li><a href="#openLink"><code>openLink</code></a></li><li><a href="#constants">Constants and types</a></li><li><a href="#errors">Errors</a></li></ul>
+		<ul class="toc"><li><a href="#createCrypto"><code>createCrypto</code></a></li><li><a href="#createUserKeys"><code>createUserKeys</code></a></li><li><a href="#signingKeys"><code>signingKeys</code></a></li><li><a href="#signIdentity"><code>signIdentity</code></a></li><li><a href="#verifyIdentity"><code>verifyIdentity</code></a></li><li><a href="#fingerprint"><code>fingerprint</code></a></li><li><a href="#newGroupKey"><code>newGroupKey</code></a></li><li><a href="#newSalt"><code>newSalt</code></a></li><li><a href="#passwordKeys"><code>passwordKeys</code></a></li><li><a href="#newRecoveryWords"><code>newRecoveryWords</code></a></li><li><a href="#keyFromWords"><code>keyFromWords</code></a></li><li><a href="#keyFromPrf"><code>keyFromPrf</code></a></li><li><a href="#wrapKey"><code>wrapKey</code></a></li><li><a href="#unwrapKey"><code>unwrapKey</code></a></li><li><a href="#encryptRow"><code>encryptRow</code></a></li><li><a href="#decryptRow"><code>decryptRow</code></a></li><li><a href="#signRows"><code>signRows</code></a></li><li><a href="#verifyRows"><code>verifyRows</code></a></li><li><a href="#sealGroupKey"><code>sealGroupKey</code></a></li><li><a href="#openGroupKey"><code>openGroupKey</code></a></li><li><a href="#sealForUser"><code>sealForUser</code></a></li><li><a href="#openSealed"><code>openSealed</code></a></li><li><a href="#rotateUserKeys"><code>rotateUserKeys</code></a></li><li><a href="#newLinkRequest"><code>newLinkRequest</code></a></li><li><a href="#sealForLink"><code>sealForLink</code></a></li><li><a href="#openLink"><code>openLink</code></a></li><li><a href="#decryptOldRow"><code>decryptOldRow</code></a></li><li><a href="#openOldGroupKey"><code>openOldGroupKey</code></a></li><li><a href="#openOldSealed"><code>openOldSealed</code></a></li><li><a href="#constants">Constants and types</a></li><li><a href="#errors">Errors</a></li></ul>
 		<div class="prose">
 		<section class="api-entry" id="createCrypto">
 			<h3>createCrypto</h3>
@@ -44,6 +44,34 @@
 			<p>A user's key pair, of kind <code>settings.kem</code>. <code>privateKey</code> is <code>key_A</code>, 32 bytes. X-Wing (<code>crypto_kem_xwing_keypair</code>): a 1216-byte public key (ML-KEM-768 and X25519) and the 32-byte X-Wing seed as private key. X25519 (<code>crypto_box_keypair</code>): 32 and 32 bytes.</p>
 			
 			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#suites">Spec</a></p>
+		</section>
+		<section class="api-entry" id="signingKeys">
+			<h3>signingKeys</h3>
+			<pre class="sig"><code class="language-ts">signingKeys(userKeys: KeyPair): KeyPair</code></pre>
+			<p>The user's Ed25519 key pair (64-byte private key, 32-byte public key), derived from <code>key_A</code>, so it needs no storage of its own. Pass it as <code>signer</code> to <code>sealGroupKey</code>, <code>sealForUser</code> and <code>signRows</code>.</p>
+			<p><strong>Throws:</strong> <code>privateKey must be 32 bytes</code>.</p>
+			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#signatures">Spec</a></p>
+		</section>
+		<section class="api-entry" id="signIdentity">
+			<h3>signIdentity</h3>
+			<pre class="sig"><code class="language-ts">signIdentity({ userKeys, userId }): { signingPublicKey, signature }</code></pre>
+			<p>Signs the user's public key and user id with their signing key. Publish <code>publicKey</code>, <code>signingPublicKey</code> and <code>signature</code> together; others check them with <code>verifyIdentity</code>.</p>
+			<p><strong>Throws:</strong> <code>publicKey must be 32 or 1216 bytes</code>, <code>privateKey must be 32 bytes</code>.</p>
+			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#signatures">Spec</a></p>
+		</section>
+		<section class="api-entry" id="verifyIdentity">
+			<h3>verifyIdentity</h3>
+			<pre class="sig"><code class="language-ts">verifyIdentity({ userId, publicKey, signingPublicKey, signature }): void</code></pre>
+			<p>Throws unless <code>signature</code> is the signing key's over this user id and public key. It proves the two keys belong together, not who holds them: compare fingerprints for that.</p>
+			<p><strong>Throws:</strong> <code>bad signature</code>, <code>signerPublicKey must be 32 bytes</code>, <code>publicKey must be 32 or 1216 bytes</code>.</p>
+			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#signatures">Spec</a></p>
+		</section>
+		<section class="api-entry" id="fingerprint">
+			<h3>fingerprint</h3>
+			<pre class="sig"><code class="language-ts">fingerprint({ publicKey, signingPublicKey }): string</code></pre>
+			<p>30 digits in six groups of five (<code>"01234 56789 …"</code>) that two people compare in person or on a call. They change when either key changes, so a server that swaps a key is caught once members compare. Show it in the app and warn when a member's changes.</p>
+			<p><strong>Throws:</strong> <code>publicKey must be 32 or 1216 bytes</code>, <code>signingPublicKey must be 32 bytes</code>.</p>
+			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#signatures">Spec</a></p>
 		</section>
 		<section class="api-entry" id="newGroupKey">
 			<h3>newGroupKey</h3>
@@ -62,7 +90,7 @@
 		<section class="api-entry" id="passwordKeys">
 			<h3>passwordKeys</h3>
 			<pre class="sig"><code class="language-ts">passwordKeys({ password, salt, params? }): { keyP, authKey }</code></pre>
-			<p>Argon2id over the NFC-normalized password, then two subkeys: <code>keyP</code> wraps <code>key_A</code>, <code>authKey</code> is sent at sign-in instead of the password. <code>params</code> defaults to <code>DEFAULT_PASSWORD_PARAMS</code>.</p>
+			<p>Argon2id over the NFC-normalized password, then two subkeys: <code>keyP</code> wraps <code>key_A</code>, <code>authKey</code> is sent at sign-in instead of the password. <code>params</code> defaults to <code>DEFAULT_PASSWORD_PARAMS</code>. The server can test password guesses against <code>authKey</code> offline, so only a strong password keeps <code>key_A</code> safe from it: refuse weak passwords before calling this (<a href="/guide/security/#passwords">Passwords</a>).</p>
 			<p><strong>Throws:</strong> <code>salt must be 16 bytes</code>, <code>password params must be integers</code>, <code>password params below the minimum</code> (under 2 passes or 19 MiB), <code>password params above the maximum</code> (over 16 passes or 256 MiB), <code>cannot hash password</code> (Argon2id failed, for example out of memory).</p>
 			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#derived-keys">Spec</a></p>
 		</section>
@@ -103,45 +131,66 @@
 		</section>
 		<section class="api-entry" id="encryptRow">
 			<h3>encryptRow</h3>
-			<pre class="sig"><code class="language-ts">encryptRow({ value, groupKey, table, rowId }): Uint8Array</code></pre>
-			<p>Encrypts one row's bytes, bound to its table and id. Adds 41 bytes (version, nonce, tag).</p>
-			<p><strong>Throws:</strong> <code>key must be 32 bytes</code>.</p>
+			<pre class="sig"><code class="language-ts">encryptRow({ value, groupKey, keyVersion, table, rowId }): Uint8Array</code></pre>
+			<p>Encrypts one row's bytes, padded, bound to its table, id and the group key's version, and committed to the key, so it opens under that key and no other. <code>keyVersion</code> is the app's counter for the group key (see example 08). The output is 73 bytes (version, nonce, commitment, tag) plus the padded length: the value and one byte, rounded up by Padmé, at least 32.</p>
+			<p><strong>Throws:</strong> <code>key must be 32 bytes</code>, <code>keyVersion must be a non-negative integer</code>.</p>
 			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Spec</a></p>
 		</section>
 		<section class="api-entry" id="decryptRow">
 			<h3>decryptRow</h3>
-			<pre class="sig"><code class="language-ts">decryptRow({ encrypted, groupKey, table, rowId }): Uint8Array</code></pre>
-			<p>The inverse of <code>encryptRow</code>. A row moved to another table or id, or with any byte changed, is refused.</p>
-			<p><strong>Throws:</strong> <code>cannot decrypt</code>, <code>unsupported version</code>, <code>ciphertext too short</code>.</p>
+			<pre class="sig"><code class="language-ts">decryptRow({ encrypted, groupKey, keyVersion, table, rowId }): Uint8Array</code></pre>
+			<p>The inverse of <code>encryptRow</code>, with the same <code>keyVersion</code>, table and id. A row moved to another table, id or version, opened with another key, or with any byte changed, is refused. A row written by format 2 is <code>unsupported version</code>: open it with <code>decryptOldRow</code>.</p>
+			<p><strong>Throws:</strong> <code>cannot decrypt</code>, <code>unsupported version</code>, <code>ciphertext too short</code>, <code>bad padding</code>, <code>keyVersion must be a non-negative integer</code>.</p>
 			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Spec</a></p>
+		</section>
+		<section class="api-entry" id="signRows">
+			<h3>signRows</h3>
+			<pre class="sig"><code class="language-ts">signRows({ groupId, sequence, rows, signer }): Uint8Array</code></pre>
+			<p>Signs a group's whole list of rows, each a <code>RowEntry</code> (<code>{ table, rowId, encrypted }</code>), so a member can tell when the server hides, adds or changes one. The order of <code>rows</code> doesn't matter. Raise <code>sequence</code> on every change and store the 64-byte signature next to the rows.</p>
+			<p><strong>Throws:</strong> <code>sequence must be a non-negative integer</code>, <code>duplicate row</code> (the same table and id twice), <code>signer privateKey must be 64 bytes</code>.</p>
+			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#signatures">Spec</a></p>
+		</section>
+		<section class="api-entry" id="verifyRows">
+			<h3>verifyRows</h3>
+			<pre class="sig"><code class="language-ts">verifyRows({ groupId, sequence, rows, signature, signerPublicKey }): void</code></pre>
+			<p>Throws unless <code>signature</code> is <code>signerPublicKey</code>'s over exactly these rows and this sequence. An old list with a valid signature still passes: the app keeps the highest <code>sequence</code> it has seen and refuses a lower one.</p>
+			<p><strong>Throws:</strong> <code>bad signature</code>, <code>duplicate row</code>, <code>sequence must be a non-negative integer</code>, <code>signerPublicKey must be 32 bytes</code>.</p>
+			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#signatures">Spec</a></p>
 		</section>
 		<section class="api-entry" id="sealGroupKey">
 			<h3>sealGroupKey</h3>
-			<pre class="sig"><code class="language-ts">sealGroupKey({ groupKey, groupId, publicKey }): Uint8Array</code></pre>
-			<p>Seals a group key to one member's public key, bound to the group id. The suite follows the key's length: X-Wing for a 1216-byte key, X25519 for a 32-byte one.</p>
-			<p><strong>Throws:</strong> <code>groupKey must be 32 bytes</code>, <code>publicKey must be 32 or 1216 bytes</code>, <code>suite not accepted</code>, <code>invalid public key</code> (a key libsodium refuses, such as 32 zero bytes).</p>
+			<pre class="sig"><code class="language-ts">sealGroupKey({ groupKey, groupId, keyVersion, publicKey, signer }): Uint8Array</code></pre>
+			<p>Seals a group key to one member's public key, bound to the group id and key version, and signed by <code>signer</code>, the sealing member's <code>signingKeys</code>. The signature also covers the recipient's public key. The suite follows the key's length: X-Wing for a 1216-byte key, X25519 for a 32-byte one.</p>
+			<p><strong>Throws:</strong> <code>groupKey must be 32 bytes</code>, <code>keyVersion must be a non-negative integer</code>, <code>signer privateKey must be 64 bytes</code>, <code>publicKey must be 32 or 1216 bytes</code>, <code>suite not accepted</code>, <code>invalid public key</code> (a key libsodium refuses, such as 32 zero bytes).</p>
 			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Spec</a></p>
 		</section>
 		<section class="api-entry" id="openGroupKey">
 			<h3>openGroupKey</h3>
-			<pre class="sig"><code class="language-ts">openGroupKey({ sealed, groupId, keyPair }): Uint8Array</code></pre>
-			<p>Opens a sealed group key with the member's key pair.</p>
-			<p><strong>Throws:</strong> <code>cannot open</code>, <code>wrong context</code> (another group), <code>unsupported version</code>, <code>suite not accepted</code>, <code>privateKey must be 32 bytes</code>, <code>ciphertext too short</code>.</p>
+			<pre class="sig"><code class="language-ts">openGroupKey({ sealed, groupId, keyVersion, keyPair, signerPublicKey }): Uint8Array</code></pre>
+			<p>Opens a sealed group key with the member's key pair, and throws unless <code>signerPublicKey</code> signed it. Pass the signing key of a member the app trusts (checked with <code>verifyIdentity</code> and a fingerprint), never one the server says is right.</p>
+			<p><strong>Throws:</strong> <code>cannot open</code>, <code>wrong context</code> (another group or key version, or a key sealed by format 2), <code>bad signature</code>, <code>signerPublicKey must be 32 bytes</code>, <code>unsupported version</code>, <code>suite not accepted</code>, <code>privateKey must be 32 bytes</code>, <code>ciphertext too short</code>.</p>
 			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Spec</a></p>
 		</section>
 		<section class="api-entry" id="sealForUser">
 			<h3>sealForUser</h3>
-			<pre class="sig"><code class="language-ts">sealForUser({ value, context, publicKey }): Uint8Array</code></pre>
-			<p>Seals a value to a user's public key: anyone (the server) can seal, only the user opens. <code>context</code> names what it is.</p>
-			<p><strong>Throws:</strong> <code>publicKey must be 32 or 1216 bytes</code>, <code>suite not accepted</code>, <code>invalid public key</code>.</p>
+			<pre class="sig"><code class="language-ts">sealForUser({ value, context, publicKey, signer? }): Uint8Array</code></pre>
+			<p>Seals a value, padded, to a user's public key. Anyone (the server) can seal one; pass <code>signer</code>, the sender's <code>signingKeys</code>, to sign it so the recipient can tell who sent it. <code>context</code> names what it is.</p>
+			<p><strong>Throws:</strong> <code>publicKey must be 32 or 1216 bytes</code>, <code>suite not accepted</code>, <code>invalid public key</code>, <code>signer privateKey must be 64 bytes</code>.</p>
 			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Spec</a></p>
 		</section>
 		<section class="api-entry" id="openSealed">
 			<h3>openSealed</h3>
-			<pre class="sig"><code class="language-ts">openSealed({ sealed, context, keyPair }): Uint8Array</code></pre>
-			<p>Opens a value sealed with <code>sealForUser</code> for the same context. Ported to Swift and Kotlin, both suites.</p>
-			<p><strong>Throws:</strong> <code>cannot open</code>, <code>wrong context</code>, <code>unsupported version</code>, <code>suite not accepted</code>, <code>privateKey must be 32 bytes</code>, <code>ciphertext too short</code>.</p>
+			<pre class="sig"><code class="language-ts">openSealed({ sealed, context, keyPair, signerPublicKey? }): Uint8Array</code></pre>
+			<p>Opens a value sealed with <code>sealForUser</code> for the same context. Without <code>signerPublicKey</code> the value must be unsigned, and anyone could have sealed it; with it, it must be signed by that key. A signed value can't pass for an unsigned one, or the other way round. Ported to Swift and Kotlin, both suites, signed and unsigned.</p>
+			<p><strong>Throws:</strong> <code>cannot open</code>, <code>wrong context</code>, <code>signed, pass signerPublicKey</code>, <code>not signed</code>, <code>bad signature</code>, <code>bad padding</code>, <code>unsupported version</code>, <code>suite not accepted</code>, <code>privateKey must be 32 bytes</code>, <code>signerPublicKey must be 32 bytes</code>, <code>ciphertext too short</code>.</p>
 			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Spec</a></p>
+		</section>
+		<section class="api-entry" id="rotateUserKeys">
+			<h3>rotateUserKeys</h3>
+			<pre class="sig"><code class="language-ts">rotateUserKeys({ userId, wrappingKeys, groupKeys }): { userKeys, identity, wraps, groupKeys }</code></pre>
+			<p>Moves a user to a new key pair after a password or recovery words may have leaked. <code>wrappingKeys</code> is a list of <code>{ kind, wrappingKey }</code>, one per way to unlock (for recovery, from new words); <code>groupKeys</code> a list of <code>{ groupId, keyVersion, groupKey }</code> the user holds. Returns the new <code>userKeys</code>, the new <code>identity</code> (<code>publicKey</code>, <code>signingPublicKey</code>, <code>signature</code>), one wrap per kind (<code>{ kind, wrapped }</code>) and each group key sealed again to the new key, signed by it (<code>{ groupId, keyVersion, sealed }</code>). The app then deletes the old wraps and sealed copies and publishes the new identity. If the old key may be in someone's hands, the groups also need new key versions, since it already opened the old ones (examples 03 and 08).</p>
+			<p><strong>Throws:</strong> <code>key must be 32 bytes</code> (a wrapping key), <code>groupKey must be 32 bytes</code>, <code>keyVersion must be a non-negative integer</code>, <code>suite not accepted</code>.</p>
+			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#limits">Spec</a></p>
 		</section>
 		<section class="api-entry" id="newLinkRequest">
 			<h3>newLinkRequest</h3>
@@ -164,19 +213,42 @@
 			<p><strong>Throws:</strong> <code>cannot open</code>, <code>cannot decrypt</code>, <code>wrong context</code>, <code>suite not accepted</code>, <code>linked keys must be 64 or 1248 bytes</code>, <code>linked keys don't match</code>.</p>
 			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Spec</a></p>
 		</section>
+		<section class="api-entry" id="decryptOldRow">
+			<h3>decryptOldRow</h3>
+			<pre class="sig"><code class="language-ts">decryptOldRow({ encrypted, groupKey, table, rowId }): Uint8Array</code></pre>
+			<p>Opens a row written by format 2 (no key version, padding or commitment). Encrypt it again with <code>encryptRow</code>.</p>
+			<p><strong>Throws:</strong> <code>cannot decrypt</code>, <code>unsupported version</code>, <code>ciphertext too short</code>.</p>
+			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Spec</a></p>
+		</section>
+		<section class="api-entry" id="openOldGroupKey">
+			<h3>openOldGroupKey</h3>
+			<pre class="sig"><code class="language-ts">openOldGroupKey({ sealed, groupId, keyPair }): Uint8Array</code></pre>
+			<p>Opens a group key sealed by format 2, unsigned. Nothing tells who sealed it, so seal it again with <code>sealGroupKey</code> once a member has checked it opens the group's rows.</p>
+			<p><strong>Throws:</strong> <code>cannot open</code>, <code>wrong context</code>, <code>unsupported version</code>, <code>suite not accepted</code>, <code>privateKey must be 32 bytes</code>, <code>ciphertext too short</code>.</p>
+			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Spec</a></p>
+		</section>
+		<section class="api-entry" id="openOldSealed">
+			<h3>openOldSealed</h3>
+			<pre class="sig"><code class="language-ts">openOldSealed({ sealed, context, keyPair }): Uint8Array</code></pre>
+			<p>Opens a value that <code>sealForUser</code> sealed in format 2 (unpadded, unsigned).</p>
+			<p><strong>Throws:</strong> <code>cannot open</code>, <code>wrong context</code>, <code>unsupported version</code>, <code>suite not accepted</code>, <code>privateKey must be 32 bytes</code>, <code>ciphertext too short</code>.</p>
+			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Spec</a></p>
+		</section>
 		<h2 id="constants">Constants and types</h2>
-		<pre><code class="language-ts">import { createCrypto, frame, VERSION, DEFAULT_PASSWORD_PARAMS } from "@ezpriv/crypto";
-import type { Crypto, Kem, KeyPair, LinkRequest, PasswordParams, Settings, Sodium } from "@ezpriv/crypto";
+		<pre><code class="language-ts">import { createCrypto, frame, paddedLength, FORMAT, DEFAULT_PASSWORD_PARAMS } from "@ezpriv/crypto";
+import type { Crypto, Kem, KeyPair, LinkRequest, PasswordParams, RowEntry, Settings, Sodium } from "@ezpriv/crypto";
 
-VERSION; // 1: first byte of every Encrypted ciphertext and first field of its frame
+FORMAT; // 3: the format version in SPEC.md
 DEFAULT_PASSWORD_PARAMS; // { opsLimit: 3, memLimit: 64 * 1024 * 1024 }
 frame(["1", "ezpriv/row", "records", "42"]); // "1:1,10:ezpriv/row,7:records,2:42,"
+paddedLength(100); // 104: the padded length of n bytes (Padmé, at least 32)
 
 interface KeyPair { publicKey: Uint8Array; privateKey: Uint8Array }
 interface LinkRequest extends KeyPair { secret: Uint8Array }
 interface PasswordParams { opsLimit: number; memLimit: number /* bytes */ }
 type Kem = "X-Wing" | "X25519";
 interface Settings { kem?: Kem; accept?: Kem[] }
+interface RowEntry { table: string; rowId: string; encrypted: Uint8Array } // what signRows and verifyRows take
 
 ez.settings; // { kem: "X-Wing", accept: ["X-Wing"] }, frozen</code></pre>
 		<p><code>Sodium</code> lists the libsodium functions the package calls, and nothing else. <code>libsodium-wrappers-sumo</code> and <code>react-native-libsodium</code> both satisfy it.</p>
@@ -188,10 +260,16 @@ ez.settings; // { kem: "X-Wing", accept: ["X-Wing"] }, frozen</code></pre>
 				<tr><td><code>ezpriv: cannot decrypt</code></td><td>Wrong key, or the ciphertext was moved (other table, id, user or kind) or changed</td></tr>
 				<tr><td><code>ezpriv: cannot open</code></td><td>Sealed to another public key, or changed</td></tr>
 				<tr><td><code>ezpriv: suite not accepted</code></td><td>Sealing to, or opening, a suite this instance's <code>accept</code> leaves out</td></tr>
-				<tr><td><code>ezpriv: wrong context</code></td><td>Opened with another group id, context, channel or user than it was sealed for</td></tr>
-				<tr><td><code>ezpriv: unsupported version</code></td><td>The first byte isn't <code>0x01</code> for Encrypted, or <code>0x01</code> or <code>0x02</code> for Sealed</td></tr>
+				<tr><td><code>ezpriv: wrong context</code></td><td>Opened with another group id, key version, context, channel or user than it was sealed for, or a format 2 group key or value given to the new functions</td></tr>
+				<tr><td><code>ezpriv: bad signature</code></td><td>Not signed by the expected key: a group key, a signed value, an identity or a row list that someone else signed, or that changed after signing</td></tr>
+				<tr><td><code>ezpriv: not signed</code></td><td><code>openSealed</code> got <code>signerPublicKey</code>, but the value was sealed without a signer</td></tr>
+				<tr><td><code>ezpriv: signed, pass signerPublicKey</code></td><td><code>openSealed</code> got a signed value without <code>signerPublicKey</code></td></tr>
+				<tr><td><code>ezpriv: bad padding</code></td><td>A row or sealed value whose padding is malformed</td></tr>
+				<tr><td><code>ezpriv: duplicate row</code></td><td><code>signRows</code> or <code>verifyRows</code> got the same table and row id twice</td></tr>
+				<tr><td><code>ezpriv: unsupported version</code></td><td>The first byte isn't the one expected: <code>0x02</code> for rows, <code>0x01</code> for wraps, links and format 2 rows, <code>0x01</code> or <code>0x02</code> for Sealed</td></tr>
 				<tr><td><code>ezpriv: ciphertext too short</code></td><td>Truncated input</td></tr>
-				<tr><td><code>ezpriv: &lt;name&gt; must be &lt;n&gt; bytes</code></td><td>A key, salt or PRF output of the wrong length</td></tr>
+				<tr><td><code>ezpriv: &lt;name&gt; must be &lt;n&gt; bytes</code></td><td>A key, signing key, salt or PRF output of the wrong length</td></tr>
+				<tr><td><code>ezpriv: &lt;name&gt; must be a non-negative integer</code></td><td>A <code>keyVersion</code> or <code>sequence</code> that isn't a safe non-negative integer</td></tr>
 				<tr><td><code>ezpriv: publicKey must be 32 or 1216 bytes</code></td><td>A public key that is neither X25519 nor X-Wing</td></tr>
 				<tr><td><code>ezpriv: password params …</code></td><td>Argon2id parameters that aren't integers, or are outside the floor and cap</td></tr>
 				<tr><td><code>ezpriv: invalid public key</code></td><td>Sealing to a public key libsodium refuses, such as 32 zero bytes, or an X-Wing key whose ML-KEM half is out of range</td></tr>

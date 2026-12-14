@@ -16,8 +16,8 @@ export default {
 		{
 			title: "Encrypt the items",
 			at: "ana",
-			call: 'ez.encryptRow({ value, groupKey: listKey, table: "list_item", rowId })',
-			text: "Each item's content, bound to its id.",
+			call: 'ez.encryptRow({ value, groupKey: listKey, keyVersion: 1, table: "list_item", rowId })',
+			text: "Each item's content, padded and bound to its id and key version.",
 			add: { ana: ["cipher:3 items"] },
 		},
 		{
@@ -48,7 +48,7 @@ export default {
 		{
 			title: "Decrypt the items",
 			at: "ben",
-			call: 'ez.decryptRow({ encrypted, groupKey: listKey, table: "list_item", rowId })',
+			call: 'ez.decryptRow({ encrypted, groupKey: listKey, keyVersion: 1, table: "list_item", rowId })',
 			text: "On Ben's phone, with nothing but the link.",
 			drop: { ben: ["3 items"] },
 			add: {

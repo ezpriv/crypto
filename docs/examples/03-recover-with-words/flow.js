@@ -88,5 +88,40 @@ export default {
 			drop: { server: ["old password wrap"] },
 			add: { server: ["cipher:new password wrap"] },
 		},
+		{
+			title: "If something leaked: rotate",
+			at: "phone",
+			call: "ez.rotateUserKeys({ userId, wrappingKeys, groupKeys })",
+			text: "Only if the old password or the words may have leaked: a copied wrap still opens the same key_A. A new key pair, wraps under the new keyP and new words, and every group key sealed again, signed by the new key.",
+			drop: { phone: ["key_A", "18 words (paper)"] },
+			add: {
+				phone: [
+					"secret:new key_A",
+					"secret:new 18 words (paper)",
+					"cipher:new wraps",
+					"cipher:resealed group keys",
+					"public:new identity",
+				],
+			},
+		},
+		{
+			title: "Replace everything",
+			from: "phone",
+			to: "server",
+			carry: "cipher:new wraps · group keys · identity",
+			text: "The server deletes the old wraps and sealed copies and publishes the new identity. Other members see the fingerprint change and check it again. If the leak is real, each group also needs a new key version (example 08).",
+			drop: {
+				server: ["recovery wrap", "new password wrap", "publicKey"],
+				phone: ["new wraps", "resealed group keys", "new identity"],
+			},
+			add: {
+				server: [
+					"public:new publicKey",
+					"public:new identity",
+					"cipher:new wraps",
+					"cipher:resealed group keys",
+				],
+			},
+		},
 	],
 };
