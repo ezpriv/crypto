@@ -1,0 +1,24 @@
+.agents/AGENTS.md
+  s_18eb7e31a426d3::t_81ea61e269d09a 16
+example/11-qr-sign-in/README.md
+  s_18eb7e31a426d3::t_81ea61e269d09a 73-102
+.agents/improvements/002-device-keys.md
+  s_18eb7e31a426d3::t_81ea61e269d09a 1-2,4-19,21-28
+  s_18eb7e31a426d3::t_30312e3a6d9ecf 3,20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d7b58a7b8f61ea2513e74fe0c06b4ff98ee6ab53",
+  "prompts": {},
+  "sessions": {
+    "s_18eb7e31a426d3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cfa9db65-5ec6-4b8e-bc00-29aea3205135",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "mvargas33 <mvargas.uchile@gmail.com>"
+    }
+  }
+}
