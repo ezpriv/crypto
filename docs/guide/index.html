@@ -56,16 +56,21 @@ const { keyP, authKey } = ez.passwordKeys({ password, salt });
 const passwordWrap = ez.wrapKey({ key: user.privateKey, wrappingKey: keyP, userId, kind: "password" });
 const words = ez.newRecoveryWords(); // show once
 const recoveryWrap = ez.wrapKey({ key: user.privateKey, wrappingKey: ez.keyFromWords(words), userId, kind: "recovery" });
-// Store user.publicKey, salt, passwordWrap and recoveryWrap on the server. Send authKey at sign-in, never the password.
+const identity = ez.signIdentity({ userKeys: user, userId }); // signingPublicKey and signature
+// Store user.publicKey, identity, salt, passwordWrap and recoveryWrap on the server.
+// Send authKey at sign-in, never the password.
 
-// A group and its rows.
+// A group and its rows. Members accept a group key only from a signer they checked.
+const signer = ez.signingKeys(user);
 const groupKey = ez.newGroupKey();
-const forMember = ez.sealGroupKey({ groupKey, groupId, publicKey: memberPublicKey });
-const encrypted = ez.encryptRow({ value: bytes, groupKey, table: "records", rowId });
+const forMember = ez.sealGroupKey({ groupKey, groupId, keyVersion: 1, publicKey: memberPublicKey, signer });
+const encrypted = ez.encryptRow({ value: bytes, groupKey, keyVersion: 1, table: "records", rowId });
+const opened = ez.openGroupKey({ sealed: forMember, groupId, keyVersion: 1, keyPair: member, signerPublicKey });
 
-// On the server: seal something only the user can read.
+// On the server: seal something only the user can read. Another user can add `signer`.
 const sealed = ez.sealForUser({ value: bytes, context: "notification", publicKey: user.publicKey });</code></pre>
 		<p>Encoding (base64, JSON) is up to the app. The <a href="/examples/">examples</a> show each of these in a full flow.</p>
+		<p><strong>Passwords:</strong> the server can test guesses against <code>authKey</code> offline, so the app must refuse weak passwords before calling <code>passwordKeys</code>. See <a href="/guide/security/#passwords">Security and limits</a>.</p>
 		<h2 id="concepts">Concepts</h2>
 		<h3>The user's key pair</h3>
 		<p>Each user has a key pair: X-Wing by default (a 1216-byte public key, ML-KEM-768 and X25519 together), or X25519 (32 bytes) with <code>kem: "X25519"</code>. The private key, called <code>key_A</code>, is 32 bytes either way. It is what everything else depends on: it opens the user's group keys and every value sealed to them. The server stores the public key and never <code>key_A</code>.</p>
@@ -81,9 +86,13 @@ const sealed = ez.sealForUser({ value: bytes, context: "notification", publicKey
 			</tbody>
 		</table></div>
 		<h3>Group keys and rows</h3>
-		<p>A group (a team, a family, a project) has a random 32-byte key, sealed to each member's public key. Rows are encrypted under it, each bound to its table and row id. Removing a member means a new key version for the members who stay.</p>
+		<p>A group (a team, a family, a project) has a random 32-byte key, sealed to each member's public key and signed by the member who sealed it. Each sealed copy is bound to the group id and key version. Rows are encrypted under it, padded, bound to their table, row id and key version, and committed to the key, so a row opens under one key only. Removing a member means a new key version for the members who stay. A member can sign the group's whole list of rows with <code>signRows</code>, so a row the server hides, adds or changes shows (<a href="/examples/06-group-rows/">06</a>).</p>
+		<h3>Identities and fingerprints</h3>
+		<p>Each user has an Ed25519 signing key derived from <code>key_A</code> (<code>signingKeys</code>), so there is nothing new to store. <code>signIdentity</code> signs the user's public key and id; others check it with <code>verifyIdentity</code>. A signature proves two keys belong together, not who holds them: a server could still hand out a key pair of its own as a member's. Members catch that by comparing <code>fingerprint</code>, 30 digits, in person or on a call, and the app warns when one changes.</p>
+		<h3>Rotating a user's keys</h3>
+		<p>A new password keeps <code>key_A</code>, so a wrap copied under the old one still opens it. If a password or recovery words may have leaked, <code>rotateUserKeys</code> makes a new key pair, new wraps and new sealed copies of the user's group keys (<a href="/examples/03-recover-with-words/">03</a>).</p>
 		<h3>Sealed values</h3>
-		<p>Anyone with a user's public key can seal a value to it, and only the user opens it. The server uses this for incoming data and the sender's app for push notifications. A <code>context</code> such as <code>inbound</code> or <code>notification</code> keeps one kind from passing for another.</p>
+		<p>Anyone with a user's public key can seal a value to it, and only the user opens it. The server uses this for incoming data and the sender's app for push notifications. A <code>context</code> such as <code>inbound</code> or <code>notification</code> keeps one kind from passing for another. Values are padded. Another user can pass <code>signer</code> to sign one, and the recipient passes that user's <code>signerPublicKey</code> to <code>openSealed</code>; a signed value and an unsigned one can't pass for each other.</p>
 		<h3>Linking a browser</h3>
 		<p>A new browser shows a QR code with a one-time public key and a secret. The phone seals the user's key pair for it. The secret goes from screen to camera, never to the server.</p>
 		<h3>Settings</h3>
@@ -91,21 +100,23 @@ const sealed = ez.sealForUser({ value: bytes, context: "notification", publicKey
 		<h3>Errors</h3>
 		<p>Every error is a plain <code>Error</code> whose message starts with <code>ezpriv:</code>, the same on every runtime, for example <code>ezpriv: cannot decrypt</code> or <code>ezpriv: wrong context</code>. See the <a href="/guide/api/#errors">API reference</a>.</p>
 		<h2 id="format">The format</h2>
-		<p>Every ciphertext starts with one byte: <code>0x01</code> for Encrypted, and for Sealed the suite of the recipient's key (<code>0x01</code> X25519, <code>0x02</code> X-Wing). There are two kinds plus one composite:</p>
+		<p>This is format version 3. Every ciphertext starts with one byte: <code>0x01</code> for Encrypted, <code>0x02</code> for Encrypted with a key commitment (rows), and for Sealed the suite of the recipient's key (<code>0x01</code> X25519, <code>0x02</code> X-Wing). There are two kinds plus one composite:</p>
 		<div class="table-wrap"><table>
 			<thead><tr><th>Kind</th><th>Bytes</th><th>Used by</th></tr></thead>
 			<tbody>
-				<tr><td>Encrypted</td><td><code>0x01 ‖ nonce (24) ‖ XChaCha20-Poly1305 ciphertext and tag</code></td><td><code>wrapKey</code>, <code>encryptRow</code></td></tr>
+				<tr><td>Encrypted</td><td><code>0x01 ‖ nonce (24) ‖ XChaCha20-Poly1305 ciphertext and tag</code></td><td><code>wrapKey</code></td></tr>
+				<tr><td>Encrypted, committed</td><td><code>0x02 ‖ nonce (24) ‖ commitment (32) ‖ XChaCha20-Poly1305(padded value) and tag</code></td><td><code>encryptRow</code></td></tr>
 				<tr><td>Sealed</td><td><code>0x02 ‖ X-Wing ciphertext (1120) ‖ nonce (24) ‖ XChaCha20-Poly1305(header ‖ payload) and tag</code>, or <code>0x01 ‖ crypto_box_seal(header ‖ payload)</code> for an X25519 key</td><td><code>sealGroupKey</code>, <code>sealForUser</code></td></tr>
 				<tr><td>Linked</td><td>an Encrypted value under the QR secret, inside a Sealed box</td><td><code>sealForLink</code></td></tr>
 			</tbody>
 		</table></div>
-		<p>The labels and fields bound into each kind, the derived keys and the Argon2id bounds are in <a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md">SPEC.md</a>, the source of truth for every port, checked by <a href="https://github.com/ezpriv/crypto/blob/main/vectors/vectors.json">test vectors</a>.</p>
+		<p>Group keys and signed values carry a 64-byte Ed25519 signature inside the sealed payload. Data that format 2 wrote opens with <code>decryptOldRow</code>, <code>openOldGroupKey</code> and <code>openOldSealed</code>, so an app can read it once and write it again.</p>
+		<p>The labels and fields bound into each kind, signatures, padding, the derived keys and the Argon2id bounds are in <a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md">SPEC.md</a>, the source of truth for every port, checked by <a href="https://github.com/ezpriv/crypto/blob/main/vectors/vectors.json">test vectors</a>.</p>
 		<h2 id="other-languages">Other languages</h2>
 		<p>The iOS Notification Service Extension and the Android notification service can't run JavaScript, so the repo has a small <code>openSealed</code> for each:</p>
 		<ul>
-			<li><a href="https://github.com/ezpriv/crypto/tree/main/ports/swift"><code>ports/swift</code></a>: a Swift package on swift-sodium 0.12.0. Opens both suites.</li>
-			<li><a href="https://github.com/ezpriv/crypto/tree/main/ports/kotlin"><code>ports/kotlin</code></a>: a Gradle project on JNA and libsodium 1.0.22. Opens both suites.</li>
+			<li><a href="https://github.com/ezpriv/crypto/tree/main/ports/swift"><code>ports/swift</code></a>: a Swift package on swift-sodium 0.12.0. Opens both suites, signed and unsigned values, and checks the padding.</li>
+			<li><a href="https://github.com/ezpriv/crypto/tree/main/ports/kotlin"><code>ports/kotlin</code></a>: a Gradle project on JNA and libsodium 1.0.22. Opens both suites, signed and unsigned values, and checks the padding.</li>
 		</ul>
 		<p>Both are tested against the vectors and against each other's ciphertexts (<a href="https://github.com/ezpriv/crypto/tree/main/vectors/cross"><code>vectors/cross/</code></a>).</p>
 		<h2 id="development">Development</h2>

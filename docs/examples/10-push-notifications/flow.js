@@ -4,7 +4,7 @@ export default {
 			id: "ben",
 			name: "Ben's phone",
 			kind: "phone",
-			holds: ["public:Ana's publicKey"],
+			holds: ["public:Ana's publicKey", "secret:Ben's signing key"],
 		},
 		{ id: "server", name: "Server", kind: "server" },
 		{ id: "push", name: "APNs / FCM", kind: "cloud", note: "Apple and Google" },
@@ -13,7 +13,7 @@ export default {
 			name: "Ana's phone",
 			kind: "phone",
 			note: "locked",
-			holds: ["secret:key_A"],
+			holds: ["secret:key_A", "public:Ben's signing key"],
 		},
 	],
 	steps: [
@@ -23,10 +23,10 @@ export default {
 			text: "Meeting notes, in a group Ana is in (example 06).",
 		},
 		{
-			title: "Seal the text for each recipient",
+			title: "Seal and sign the text for each recipient",
 			at: "ben",
-			call: 'ez.sealForUser({ value: text, context: "notification", publicKey })',
-			text: "Once per recipient. The text never leaves Ben's phone in the clear.",
+			call: 'ez.sealForUser({ value: text, context: "notification", publicKey, signer })',
+			text: "Once per recipient, padded and signed by Ben. The text never leaves Ben's phone in the clear.",
 			add: { ben: ["cipher:sealed for Ana"] },
 		},
 		{
@@ -42,8 +42,8 @@ export default {
 			from: "server",
 			to: "push",
 			carry: "cipher:New activity + sealed",
-			call: '{ aps: { alert: fallback, "mutable-content": 1 }, ezpriv: base64url(sealed) }',
-			text: "Apple and Google see only the fallback text and the sealed bytes, about 1.6 KB in base64, under the 4 KB limit.",
+			call: '{ aps: { alert: fallback, "mutable-content": 1 }, from: "ben", ezpriv: base64url(sealed) }',
+			text: "Apple and Google see only the fallback text, the sender's id and the sealed bytes, about 1.8 KB in base64, under the 4 KB limit.",
 		},
 		{
 			title: "Deliver",
@@ -56,9 +56,18 @@ export default {
 		{
 			title: "Open before showing it",
 			at: "ana",
-			call: 'openSealed(sealed, "notification", keyPair)',
-			text: "Swift (ports/swift) in the iOS extension, Kotlin (ports/kotlin) on Android, key_A from the shared keychain.",
+			call: 'openSealed({ sealed, context: "notification", keyPair, signerPublicKey })',
+			text: "Swift (ports/swift) in the iOS extension, Kotlin (ports/kotlin) on Android, with key_A and Ben's checked signing key from the shared keychain.",
 			add: { ana: ["plain:Ben updated Meeting notes"] },
+		},
+		{
+			title: "A push the server wrote",
+			attack: true,
+			from: "server",
+			to: "ana",
+			carry: "cipher:fake push from Ben",
+			refused: "not signed / bad signature",
+			text: "The server can seal to Ana's public key, but not sign as Ben: unsigned, or signed by its own key, the push shows only the fallback.",
 		},
 		{
 			title: "Passed off as a notification",

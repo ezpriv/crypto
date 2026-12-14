@@ -39,13 +39,13 @@
 
 		<h2 id="in-practice"><span class="section-tag">1</span>In practice</h2>
 		<div class="prose">
-			<p><strong>What the user sees.</strong> An app that already has groups with plain data ships end-to-end encryption, and existing groups switch over without losing a row. Behind that, the first member to update makes the group key, encrypts every plain row and uploads them all. The server checks that every plain row has an encrypted counterpart (same ids, same count) and only then writes them and clears the plain copies, all at once. Members who update later get their sealed copy of the key from another member's app, since the server can't make one.</p>
+			<p><strong>What the user sees.</strong> An app that already has groups with plain data ships end-to-end encryption, and existing groups switch over without losing a row. Behind that, the first member to update makes the group key, encrypts every plain row and uploads them all. The server checks that every plain row has an encrypted counterpart (same ids, same count) and only then writes them and clears the plain copies, all at once. Members who update later get their sealed copy of the key from another member's app, signed by that member, since the server can't make one.</p>
 			<p><strong>Why.</strong> The server can't encrypt for the group: it must not hold the key. So a client has to do it, and the switch must never leave a group with some rows missing or half encrypted.</p>
 			
 		</div>
 		<div class="two-col">
 			<div class="pros"><h3>Pros</h3><ul><li>No group is ever half migrated: either every row is encrypted, or nothing changed.</li><li>A row added during the migration makes the upload fail instead of being lost. The app encrypts again.</li><li>Members migrate at their own pace. Whoever updates later gets the key from any member who has it.</li><li>Row ids stay the same, so links, assignments and references keep working.</li></ul></div>
-			<div class="cons"><h3>Cons and limits</h3><ul><li><strong>The server can't check the content.</strong> It checks ids and counts, not that each ciphertext holds the right row. A buggy client could upload garbage, and once the plain copies are cleared, nobody can fix it. Have the app decrypt its own upload before sending it.</li><li><strong>Old backups still hold the plain rows</strong> until they expire. Say so to users, and shorten backup retention for those tables.</li><li><strong>A member on an old app version</strong> can't read the group after the switch. Ask them to update.</li><li><strong>Until another member's app is online,</strong> a member who updated later can't read the group.</li><li><strong>An active server</strong> could claim a fake member needs the key and receive it (<a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#limits">SPEC.md, Limits</a>). Show members who is getting the key.</li></ul></div>
+			<div class="cons"><h3>Cons and limits</h3><ul><li><strong>The server can't check the content.</strong> It checks ids and counts, not that each ciphertext holds the right row. A buggy client could upload garbage, and once the plain copies are cleared, nobody can fix it. Have the app decrypt its own upload before sending it.</li><li><strong>Old backups still hold the plain rows</strong> until they expire. Say so to users, and shorten backup retention for those tables.</li><li><strong>A member on an old app version</strong> can't read the group after the switch. Ask them to update.</li><li><strong>Until another member's app is online,</strong> a member who updated later can't read the group.</li><li><strong>An active server</strong> could claim a fake member needs the key, with a key pair of its own, and receive it. Signatures don't stop that; comparing fingerprints does (<a href="/examples/06-group-rows/">06</a>, <a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#limits">SPEC.md, Limits</a>). Show members who is getting the key.</li><li><strong>This example migrates plain rows.</strong> Data that format 2 of this library wrote is a different migration: read it with <code>decryptOldRow</code>, <code>openOldGroupKey</code> and <code>openOldSealed</code>, then write it again with <code>encryptRow</code>, <code>sealGroupKey</code> and <code>sealForUser</code> (<a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md">SPEC.md</a>).</li></ul></div>
 		</div>
 
 		<h2 id="flow"><span class="section-tag">2</span>Step-by-step flow</h2>
@@ -58,15 +58,19 @@
 		<div class="prose">
 			<p>The key lines from <a href="https://github.com/ezpriv/crypto/blob/main/example/13-migration/index.ts"><code>example/13-migration/index.ts</code></a>. The full file runs every party in one process and ends with <code>node:assert</code> checks.</p>
 			<pre><code class="language-ts">// Ana&#x27;s app
-const rows = new Map(plainRows.map(([rowId, fields]) =&gt;
-	[rowId, ez.encryptRow({ value: text(JSON.stringify(fields)), groupKey, table: &quot;records&quot;, rowId })]));
+const anaSigner = ez.signingKeys(ana);
+const sealedKey = ez.sealGroupKey({ groupKey, groupId, keyVersion: 1, publicKey: ana.publicKey, signer: anaSigner });
+rows.set(rowId, ez.encryptRow({ value, groupKey, keyVersion: 1, table: &quot;records&quot;, rowId })); // every plain row
 
 // server: refuse unless every plain row has an encrypted counterpart
 if (ids.length !== rows.size || ids.some((id) =&gt; !rows.has(id))) throw new Error(&quot;rows changed, encrypt again&quot;);
 
 // later, any member&#x27;s app with the key
-ez.sealGroupKey({ groupKey, groupId, publicKey: bensPublicKey });</code></pre>
-<div class="table-wrap"><table><thead><tr><th>Function</th><th>Spec</th></tr></thead><tbody><tr><td><code>createUserKeys</code>, <code>newGroupKey</code></td><td><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#primitives">Primitives</a></td></tr><tr><td><code>encryptRow</code>, <code>decryptRow</code></td><td><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Ciphertexts</a></td></tr><tr><td><code>sealGroupKey</code>, <code>openGroupKey</code></td><td><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Ciphertexts</a></td></tr></tbody></table></div>
+ez.sealGroupKey({ groupKey: anasKey, groupId, keyVersion: 1, publicKey, signer: anaSigner });
+
+// Ben&#x27;s app
+ez.openGroupKey({ sealed, groupId, keyVersion: 1, keyPair, signerPublicKey: anaSigner.publicKey });</code></pre>
+<div class="table-wrap"><table><thead><tr><th>Function</th><th>Spec</th></tr></thead><tbody><tr><td><code>createUserKeys</code>, <code>newGroupKey</code></td><td><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#primitives">Primitives</a></td></tr><tr><td><code>signingKeys</code></td><td><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#signatures">Signatures</a></td></tr><tr><td><code>encryptRow</code>, <code>decryptRow</code></td><td><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Ciphertexts</a></td></tr><tr><td><code>sealGroupKey</code>, <code>openGroupKey</code></td><td><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Ciphertexts</a>, <a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#signatures">Signatures</a></td></tr></tbody></table></div>
 			<h3>Run it</h3>
 			<pre><code class="language-bash">git clone https://github.com/ezpriv/crypto.git &amp;&amp; cd crypto
 pnpm install &amp;&amp; pnpm build

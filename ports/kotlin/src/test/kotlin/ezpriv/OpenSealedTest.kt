@@ -30,10 +30,20 @@ private fun hex(s: String) = ByteArray(s.length / 2) { s.substring(2 * it, 2 * i
 private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
 private fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 
-/** `sealForUser` from SPEC.md, test-only: the port itself only opens. */
-private fun seal(value: ByteArray, context: String, publicKey: ByteArray): ByteArray {
+/** Padmé, at least 32, as in SPEC.md "Padding". */
+private fun paddedLength(n: Int): Int {
+    if (n <= 32) return 32
+    val e = 31 - Integer.numberOfLeadingZeros(n)
+    val step = 1 shl (e - (31 - Integer.numberOfLeadingZeros(e)) - 1)
+    return (n + step - 1) / step * step
+}
+
+private fun pad(value: ByteArray) = value + byteArrayOf(0x80.toByte()) + ByteArray(paddedLength(value.size + 1) - value.size - 1)
+
+/** Unsigned `sealForUser` from SPEC.md, test-only: the port itself only opens. `payload` is already padded. */
+private fun seal(payload: ByteArray, context: String, publicKey: ByteArray): ByteArray {
     val suite = if (publicKey.size == XWING_PUBLIC_KEY_BYTES) 2 else 1
-    val plaintext = frame(listOf(suite.toString(), "ezpriv/user", context)).toByteArray(Charsets.UTF_8) + value
+    val plaintext = frame(listOf(suite.toString(), "ezpriv/value", context)).toByteArray(Charsets.UTF_8) + payload
     if (suite == 1) {
         val box = ByteArray(plaintext.size + SEAL_BYTES)
         check(lib.crypto_box_seal(box, plaintext, plaintext.size.toLong(), publicKey) == 0)
@@ -87,16 +97,38 @@ class OpenSealedTest {
         }
     }
 
+    private fun signer(name: String) = hex(
+        vectors.getJSONArray("identity").objects().first { it.getString("user") == name }.getString("signingPublicKey"),
+    )
+
     @Test
     fun opensBothSuitesFromLibsodiumJs() {
         val entries = vectors.getJSONArray("sealForUser").objects()
         assertEquals(setOf("X25519", "X-Wing"), entries.map { it.getString("kem") }.toSet())
+        assertEquals(2, entries.count { it.has("signer") })
         for (v in entries) {
             val (pk, sk) = key(v.getString("recipient"))
             val sealed = hex(v.getString("sealed"))
+            val signerKey = if (v.has("signer")) signer(v.getString("signer")) else null
+            fun fails(context: String, key: ByteArray?) =
+                assertFailsWith<EzprivException> { openSealed(sealed, context, pk, sk, key) }.message
 
-            assertContentEquals(hex(v.getString("value")), openSealed(sealed, v.getString("context"), pk, sk))
-            assertEquals("wrong context", assertFailsWith<EzprivException> { openSealed(sealed, "movement", pk, sk) }.message)
+            assertContentEquals(hex(v.getString("value")), openSealed(sealed, v.getString("context"), pk, sk, signerKey))
+            assertEquals("wrong context", fails("movement", signerKey))
+            if (signerKey != null) {
+                assertEquals("signed, pass signerPublicKey", fails(v.getString("context"), null))
+                assertEquals("bad signature", fails(v.getString("context"), flip(signerKey, 0)))
+            } else {
+                assertEquals("not signed", fails(v.getString("context"), signer("user")))
+            }
+        }
+    }
+
+    @Test
+    fun refusesBadPadding() {
+        val (pk, sk) = key("user")
+        for (payload in listOf(ByteArray(32), byteArrayOf(1, 2, 3, 0x81.toByte(), 0))) {
+            assertEquals("bad padding", assertFailsWith<EzprivException> { openSealed(seal(payload, "n", pk), "n", pk, sk) }.message)
         }
     }
 
@@ -128,7 +160,7 @@ class OpenSealedTest {
     fun refusals() {
         for ((recipient, minLength) in listOf("user" to 1 + SEAL_BYTES, "userXWing" to 1 + XWING_CIPHERTEXT_BYTES + NONCE_BYTES + TAG_BYTES)) {
             val (pk, sk) = key(recipient)
-            val sealed = seal("hello".toByteArray(), "notification", pk)
+            val sealed = seal(pad("hello".toByteArray()), "notification", pk)
             fun expect(message: String, bytes: ByteArray, privateKey: ByteArray = sk) =
                 assertEquals(message, assertFailsWith<EzprivException>(recipient) { openSealed(bytes, "notification", pk, privateKey) }.message, recipient)
 
@@ -154,7 +186,7 @@ class OpenSealedTest {
             JSONObject(
                 mapOf(
                     "kem" to kem, "recipient" to recipient, "context" to "notification", "value" to hex(value),
-                    "sealed" to hex(seal(value, "notification", key(recipient).first)),
+                    "sealed" to hex(seal(pad(value), "notification", key(recipient).first)),
                 ),
             )
         }

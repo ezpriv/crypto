@@ -55,11 +55,14 @@ function finishMigration(upload: Upload) {
 // Ana updates first. Her app makes her key pair, a group key, and encrypts every row.
 const ana = ez.createUserKeys();
 publicKeys.set("ana", ana.publicKey);
+const anaSigner = ez.signingKeys(ana);
 const groupKey = ez.newGroupKey();
 const sealedKey = ez.sealGroupKey({
 	groupKey,
 	groupId,
+	keyVersion: 1,
 	publicKey: ana.publicKey,
+	signer: anaSigner,
 });
 function encryptAll(): Upload {
 	const rows = new Map<string, Uint8Array>();
@@ -68,7 +71,13 @@ function encryptAll(): Upload {
 		const value = text(JSON.stringify(fields));
 		rows.set(
 			rowId,
-			ez.encryptRow({ value, groupKey, table: "records", rowId }),
+			ez.encryptRow({
+				value,
+				groupKey,
+				keyVersion: 1,
+				table: "records",
+				rowId,
+			}),
 		);
 	}
 	return { sealedKey, rows };
@@ -95,17 +104,29 @@ const waiting = (groups.get(groupId)?.members ?? []).filter(
 );
 assert.deepEqual(waiting, ["ben"]);
 
-// Ana's app, next time it's open: opens its group key and seals it to Ben.
+// Ana's app, next time it's open: opens its group key and seals it to Ben, signed by her.
 const openKey = (userId: string, keyPair: typeof ana) => {
 	const sealed = groupKeys.get(`${groupId}/${userId}`) ?? new Uint8Array();
-	return ez.openGroupKey({ sealed, groupId, keyPair });
+	return ez.openGroupKey({
+		sealed,
+		groupId,
+		keyVersion: 1,
+		keyPair,
+		signerPublicKey: anaSigner.publicKey,
+	});
 };
 const anasKey = openKey("ana", ana);
 for (const userId of waiting) {
 	const publicKey = publicKeys.get(userId) ?? new Uint8Array();
 	groupKeys.set(
 		`${groupId}/${userId}`,
-		ez.sealGroupKey({ groupKey: anasKey, groupId, publicKey }),
+		ez.sealGroupKey({
+			groupKey: anasKey,
+			groupId,
+			keyVersion: 1,
+			publicKey,
+			signer: anaSigner,
+		}),
 	);
 }
 
@@ -113,7 +134,12 @@ for (const userId of waiting) {
 const groupKeyForBen = openKey("ben", ben);
 const rows = Object.fromEntries(
 	[...encrypted].map(([rowId, data]) => {
-		const row = { encrypted: data, groupKey: groupKeyForBen, rowId };
+		const row = {
+			encrypted: data,
+			groupKey: groupKeyForBen,
+			keyVersion: 1,
+			rowId,
+		};
 		return [
 			rowId,
 			JSON.parse(read(ez.decryptRow({ ...row, table: "records" }))),

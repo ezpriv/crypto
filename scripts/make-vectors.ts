@@ -1,8 +1,15 @@
-// Writes vectors/vectors.json. Derived keys and `sealForUserFixed` are fixed; other ciphertexts
-// change on every run.
-import { readFileSync, writeFileSync } from "node:fs";
+// Writes vectors/vectors.json. Keys are kept from the file, so vectors/cross/ stays valid; derived
+// keys, signatures and `sealForUserFixed` are fixed; other ciphertexts change on every run.
+// `old` keeps what format 2 wrote, for `decryptOldRow`, `openOldGroupKey` and `openOldSealed`.
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import sodium from "libsodium-wrappers-sumo";
-import { createCrypto, frame, type Kem, type KeyPair } from "../src/index.ts";
+import {
+	createCrypto,
+	frame,
+	type Kem,
+	type KeyPair,
+	paddedLength,
+} from "../src/index.ts";
 
 await sodium.ready;
 const both: Kem[] = ["X-Wing", "X25519"];
@@ -16,14 +23,35 @@ const pair = (keys: KeyPair & { secret?: Uint8Array }) => ({
 	...(keys.secret && { secret: hex(keys.secret) }),
 });
 
-const keys = {
-	user: classic.createUserKeys(),
-	member: classic.createUserKeys(),
-	link: classic.newLinkRequest(),
-	userXWing: c.createUserKeys(),
-	memberXWing: c.createUserKeys(),
-	linkXWing: c.newLinkRequest(),
+const file = new URL("../vectors/vectors.json", import.meta.url);
+const previous = existsSync(file)
+	? JSON.parse(readFileSync(file, "utf8"))
+	: undefined;
+const kept = (name: string) => {
+	const k = previous?.keys?.[name];
+	return (
+		k && {
+			publicKey: sodium.from_hex(k.publicKey),
+			privateKey: sodium.from_hex(k.privateKey),
+			...(k.secret && { secret: sodium.from_hex(k.secret) }),
+		}
+	);
 };
+const keys = {
+	user: kept("user") ?? classic.createUserKeys(),
+	member: kept("member") ?? classic.createUserKeys(),
+	link: kept("link") ?? classic.newLinkRequest(),
+	userXWing: kept("userXWing") ?? c.createUserKeys(),
+	memberXWing: kept("memberXWing") ?? c.createUserKeys(),
+	linkXWing: kept("linkXWing") ?? c.newLinkRequest(),
+};
+const old =
+	previous?.old ??
+	(previous && {
+		encryptRow: previous.encryptRow,
+		sealGroupKey: previous.sealGroupKey,
+		sealForUser: previous.sealForUser,
+	});
 const suites = [
 	{ kem: "X25519", user: "user", member: "member", link: "link" },
 	{
@@ -60,14 +88,17 @@ const fixedNonce = sodium.from_hex(
 	"000102030405060708090a0b0c0d0e0f1011121314151617",
 );
 const fixedValue = text("ezpriv X-Wing vector");
+const fixedPadded = new Uint8Array(32);
+fixedPadded.set(fixedValue);
+fixedPadded[fixedValue.length] = 0x80;
 const fixedSealed = new Uint8Array([
 	2,
 	...sodium.from_hex(official.ct),
 	...fixedNonce,
 	...sodium.crypto_aead_xchacha20poly1305_ietf_encrypt(
 		new Uint8Array([
-			...text(frame(["2", "ezpriv/user", "notification"])),
-			...fixedValue,
+			...text(frame(["2", "ezpriv/value", "notification"])),
+			...fixedPadded,
 		]),
 		"",
 		null,
@@ -95,8 +126,18 @@ const ids = {
 	channelId: "c7e1d2f3-4a5b-4c6d-8e9f-0a1b2c3d4e5f",
 };
 
+const signer = (name: "user" | "userXWing") => c.signingKeys(keys[name]);
+const rows = [
+	{ table: "expense", rowId: ids.rowId },
+	{ table: "expense", rowId: "a" },
+	{ table: "settlement", rowId: "a" },
+].map((r) => ({
+	...r,
+	encrypted: c.encryptRow({ value: row, groupKey, keyVersion: 1, ...r }),
+}));
+
 const vectors = {
-	version: 2,
+	version: 3,
 	keys: Object.fromEntries(
 		Object.entries(keys).map(([name, value]) => [name, pair(value)]),
 	),
@@ -129,18 +170,49 @@ const vectors = {
 			),
 		},
 	],
+	paddedLength: [0, 1, 32, 33, 64, 65, 100, 1000, 5000, 1048577].map((n) => ({
+		n,
+		padded: paddedLength(n),
+	})),
+	identity: (["user", "userXWing"] as const).map((name) => {
+		const { signingPublicKey, signature } = c.signIdentity({
+			userKeys: keys[name],
+			userId: ids.userId,
+		});
+		return {
+			user: name,
+			userId: ids.userId,
+			signingPublicKey: hex(signingPublicKey),
+			signingPrivateKey: hex(signer(name).privateKey),
+			signature: hex(signature),
+			fingerprint: c.fingerprint({
+				publicKey: keys[name].publicKey,
+				signingPublicKey,
+			}),
+		};
+	}),
 	encryptRow: [
 		{
 			value: hex(row),
 			groupKey: hex(groupKey),
+			keyVersion: 1,
 			table: "expense",
 			rowId: ids.rowId,
-			encrypted: hex(
-				c.encryptRow({
-					value: row,
-					groupKey,
-					table: "expense",
-					rowId: ids.rowId,
+			encrypted: hex(rows[0]?.encrypted ?? new Uint8Array()),
+		},
+	],
+	signRows: [
+		{
+			groupId: ids.groupId,
+			sequence: 7,
+			signer: "user",
+			rows: rows.map((r) => ({ ...r, encrypted: hex(r.encrypted) })),
+			signature: hex(
+				c.signRows({
+					groupId: ids.groupId,
+					sequence: 7,
+					rows,
+					signer: signer("user"),
 				}),
 			),
 		},
@@ -149,28 +221,36 @@ const vectors = {
 		kem: s.kem,
 		groupKey: hex(groupKey),
 		groupId: ids.groupId,
+		keyVersion: 1,
 		recipient: s.member,
+		signer: s.user,
 		sealed: hex(
 			c.sealGroupKey({
 				groupKey,
 				groupId: ids.groupId,
+				keyVersion: 1,
 				publicKey: keys[s.member].publicKey,
+				signer: signer(s.user),
 			}),
 		),
 	})),
-	sealForUser: suites.map((s) => ({
-		kem: s.kem,
-		value: hex(notification),
-		context: "notification",
-		recipient: s.user,
-		sealed: hex(
-			c.sealForUser({
-				value: notification,
-				context: "notification",
-				publicKey: keys[s.user].publicKey,
-			}),
-		),
-	})),
+	sealForUser: suites.flatMap((s) =>
+		[undefined, s.user === "user" ? "userXWing" : "user"].map((by) => ({
+			kem: s.kem,
+			value: hex(notification),
+			context: "notification",
+			recipient: s.user,
+			...(by && { signer: by }),
+			sealed: hex(
+				c.sealForUser({
+					value: notification,
+					context: "notification",
+					publicKey: keys[s.user].publicKey,
+					...(by && { signer: signer(by as "user" | "userXWing") }),
+				}),
+			),
+		})),
+	),
 	sealForUserFixed: [
 		{
 			kem: "X-Wing",
@@ -199,9 +279,7 @@ const vectors = {
 			}),
 		),
 	})),
+	old,
 };
 
-writeFileSync(
-	new URL("../vectors/vectors.json", import.meta.url),
-	`${JSON.stringify(vectors, null, "\t")}\n`,
-);
+writeFileSync(file, `${JSON.stringify(vectors, null, "\t")}\n`);

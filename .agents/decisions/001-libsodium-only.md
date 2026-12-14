@@ -10,7 +10,7 @@ Accepted
 - The first design used HPKE and AES-GCM through WebCrypto, CryptoKit and Tink, and `hash-wasm` for Argon2id. HPKE would have needed a JavaScript implementation, and none is audited (`@hpke/core` says it hasn't been); `hash-wasm` has no audit, and noble's Argon2 is outside its audit.
 
 ## Decision
-- Every operation is a libsodium function: `crypto_kem_xwing_*` (X-Wing, libsodium 1.0.22), `crypto_box_seal`, `crypto_aead_xchacha20poly1305_ietf`, `crypto_pwhash` (Argon2id), `crypto_kdf_derive_from_key`, `crypto_generichash`, `randombytes_buf`. The package only fixes how they're combined (`SPEC.md`).
+- Every operation is a libsodium function: `crypto_kem_xwing_*` (X-Wing, libsodium 1.0.22), `crypto_box_seal`, `crypto_aead_xchacha20poly1305_ietf`, `crypto_pwhash` (Argon2id), `crypto_kdf_derive_from_key`, `crypto_generichash`, `crypto_sign_*` (Ed25519), `randombytes_buf`. The package only fixes how they're combined (`SPEC.md`). Padding (a `0x80` byte, then zeros) and netstring frames are byte layouts, not cryptography, so they're plain code in every implementation.
 - The package never imports libsodium. The caller passes the binding its runtime has (`interface Sodium`), so all runtimes run the same C code: `react-native-libsodium` (JSI), `libsodium-wrappers-sumo` (WASM), swift-sodium, and libsodium through JNA in the Kotlin port.
 - The only other runtime dependency is `@scure/bip39` for the recovery words.
 

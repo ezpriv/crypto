@@ -1,4 +1,5 @@
 // Forgotten password: the 18 recovery words give key_A back, and the user picks a new password.
+// If the old password or the words may have leaked, rotateUserKeys moves the user to a new key_A.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
@@ -32,14 +33,18 @@ wraps.set(`${userId}/password`, key(old.keyP, "password"));
 wraps.set(`${userId}/recovery`, key(ez.keyFromWords(words), "recovery"));
 const groupKey = ez.newGroupKey();
 const groupId = "grp_team";
+const anaSigner = ez.signingKeys(ana);
 const sealedGroupKey = ez.sealGroupKey({
 	groupKey,
 	groupId,
+	keyVersion: 1,
 	publicKey: ana.publicKey,
+	signer: anaSigner,
 });
 const record = ez.encryptRow({
 	value: text("Meeting notes"),
 	groupKey,
+	keyVersion: 1,
 	table: "records",
 	rowId: "rec_1",
 });
@@ -91,11 +96,14 @@ const recovered = { publicKey: ana.publicKey, privateKey };
 const opened = ez.openGroupKey({
 	sealed: sealedGroupKey,
 	groupId,
+	keyVersion: 1,
 	keyPair: recovered,
+	signerPublicKey: anaSigner.publicKey,
 });
 const row = {
 	encrypted: record,
 	groupKey: opened,
+	keyVersion: 1,
 	table: "records",
 	rowId: "rec_1",
 };
@@ -121,4 +129,54 @@ assert.throws(
 		}),
 	/ezpriv: cannot decrypt/,
 );
+// Changing the password keeps key_A, so a wrap someone copied under the old password still opens
+// it. If the old password or the words may have leaked, move Ana to a new key_A: new wraps for
+// each way to unlock (with new words), and every group key she holds sealed again.
+const newWords = ez.newRecoveryWords();
+const rotated = ez.rotateUserKeys({
+	userId,
+	wrappingKeys: [
+		{ kind: "password", wrappingKey: keyP },
+		{ kind: "recovery", wrappingKey: ez.keyFromWords(newWords) },
+	],
+	groupKeys: [{ groupId, keyVersion: 1, groupKey: opened }],
+});
+const leakedWrap = wraps.get(`${userId}/password`);
+for (const { kind, wrapped } of rotated.wraps)
+	wraps.set(`${userId}/${kind}`, wrapped);
+// The server replaces the old wraps and sealed copies, and publishes the new identity. Other
+// members see Ana's fingerprint change and check it again, as after a new phone.
+ez.verifyIdentity({ userId, ...rotated.identity });
+const [resealed] = rotated.groupKeys;
+assert.ok(resealed);
+assert.deepEqual(
+	ez.openGroupKey({
+		sealed: resealed.sealed,
+		groupId,
+		keyVersion: 1,
+		keyPair: rotated.userKeys,
+		signerPublicKey: rotated.identity.signingPublicKey,
+	}),
+	groupKey,
+);
+// A wrap copied before the rotation opens only the old key_A, which opens nothing new.
+const oldKeyA = ez.unwrapKey({
+	wrapped: leakedWrap ?? new Uint8Array(),
+	wrappingKey: keyP,
+	userId,
+	kind: "password",
+});
+assert.throws(
+	() =>
+		ez.openGroupKey({
+			sealed: resealed.sealed,
+			groupId,
+			keyVersion: 1,
+			keyPair: { publicKey: ana.publicKey, privateKey: oldKeyA },
+			signerPublicKey: rotated.identity.signingPublicKey,
+		}),
+	/ezpriv: cannot open/,
+);
+// Whoever had the old key_A already opened this group key, so the group also moves to a new
+// key version (see 08) when the leak is real, not just possible.
 console.log("\n✓ 03 recover with words");

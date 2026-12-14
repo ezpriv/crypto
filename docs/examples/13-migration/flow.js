@@ -13,7 +13,7 @@ export default {
 		{
 			title: "Keys for the first member",
 			at: "ana",
-			call: "ez.createUserKeys() · ez.newGroupKey()",
+			call: "ez.createUserKeys() · ez.signingKeys(ana) · ez.newGroupKey()",
 			text: "The server must not hold the group key, so a member's app does the migration.",
 			add: { ana: ["secret:key_A", "secret:group key"] },
 		},
@@ -28,7 +28,7 @@ export default {
 		{
 			title: "Encrypt every row",
 			at: "ana",
-			call: 'ez.encryptRow({ value, groupKey, table: "records", rowId })',
+			call: 'ez.encryptRow({ value, groupKey, keyVersion: 1, table: "records", rowId })',
 			text: "Same row ids, so links and references keep working.",
 			add: { ana: ["cipher:2 encrypted rows"] },
 		},
@@ -92,8 +92,8 @@ export default {
 			from: "ana",
 			to: "server",
 			carry: "cipher:sealed for Ben",
-			call: "ez.sealGroupKey({ groupKey, groupId, publicKey })",
-			text: "The next time any member with the key opens the app.",
+			call: "ez.sealGroupKey({ groupKey, groupId, keyVersion: 1, publicKey, signer: anaSigner })",
+			text: "The next time any member with the key opens the app. Signed by Ana, so Ben can tell the server didn't make it.",
 			add: { server: ["cipher:sealed for Ben"] },
 		},
 		{
@@ -101,7 +101,7 @@ export default {
 			from: "server",
 			to: "ben",
 			carry: "cipher:sealed key · rows",
-			text: "openGroupKey, then decryptRow for every row, the old ones included.",
+			text: "openGroupKey, checking Ana's signature, then decryptRow for every row, the old ones included.",
 			add: { ben: ["secret:group key", "plain:3 decrypted records"] },
 		},
 	],

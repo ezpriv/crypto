@@ -47,8 +47,8 @@ export default {
 			from: "ana",
 			to: "server",
 			carry: "cipher:v2 for Ana · Ben",
-			call: "ez.sealGroupKey({ groupKey: v2, groupId, publicKey })",
-			text: "Only Ana and Ben get version 2.",
+			call: "ez.sealGroupKey({ groupKey: v2, groupId, keyVersion: 2, publicKey, signer: anaSigner })",
+			text: "Only Ana and Ben get version 2. Each copy is bound to version 2 and signed by Ana.",
 			add: { server: ["cipher:v2 for Ana", "cipher:v2 for Ben"] },
 		},
 		{
@@ -56,8 +56,8 @@ export default {
 			from: "ana",
 			to: "server",
 			carry: "cipher:rec_2 (v2)",
-			call: 'ez.encryptRow({ value, groupKey: v2, table: "records", rowId })',
-			text: "Old rows keep version 1: nothing is re-encrypted. Each row records its keyVersion.",
+			call: 'ez.encryptRow({ value, groupKey: v2, keyVersion: 2, table: "records", rowId })',
+			text: "Old rows keep version 1: nothing is re-encrypted. Each row records its keyVersion, which is bound into it.",
 			add: { server: ["cipher:rows (v2)"] },
 		},
 		{
@@ -65,7 +65,8 @@ export default {
 			from: "server",
 			to: "ben",
 			carry: "cipher:v2 for Ben · rows",
-			text: "He opens v2 and picks the key for each row by its keyVersion.",
+			call: "ez.openGroupKey({ sealed, groupId, keyVersion: 2, keyPair, signerPublicKey })",
+			text: "He opens v2, checking Ana's signature, and picks the key for each row by its keyVersion.",
 			add: { ben: ["secret:key v2"] },
 		},
 		{
@@ -85,6 +86,15 @@ export default {
 			carry: "cipher:v2 for Ben",
 			refused: "cannot open",
 			text: "Ben's copy is sealed to Ben's public key.",
+		},
+		{
+			title: "A relabeled version",
+			attack: true,
+			from: "server",
+			to: "ben",
+			carry: "cipher:v2 for Ben, labeled v1",
+			refused: "wrong context",
+			text: "The key version is bound into the sealed copy, so the server can't pass version 2 off as version 1.",
 		},
 		{
 			title: "What Carla keeps",
