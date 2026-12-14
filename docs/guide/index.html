@@ -36,18 +36,18 @@
 		<div class="table-wrap"><table>
 			<thead><tr><th>Runtime</th><th>libsodium</th></tr></thead>
 			<tbody>
-				<tr><td>React Native (iOS, Android)</td><td><a href="https://github.com/serenity-kit/react-native-libsodium"><code>react-native-libsodium</code></a>, imported as <code>import * as sodium</code>: its default export leaves out <code>crypto_box_seal</code> on native</td></tr>
+				<tr><td>React Native (iOS, Android)</td><td><a href="https://github.com/serenity-kit/react-native-libsodium"><code>react-native-libsodium</code></a>, imported as <code>import * as sodium</code>: its default export leaves out <code>crypto_box_seal</code> on native. X-Wing needs a version with <code>crypto_kem_xwing_*</code> (libsodium 1.0.22). Version 1.7.0 doesn't have it yet and a pull request is pending; until it ships, pass <code>{ kem: "X25519" }</code> on native</td></tr>
 				<tr><td>React Native Web, browsers, service workers</td><td><code>libsodium-wrappers-sumo</code> (or <code>react-native-libsodium</code> after <code>loadSumoVersion()</code>)</td></tr>
 				<tr><td>Node</td><td><code>libsodium-wrappers-sumo</code></td></tr>
 			</tbody>
 		</table></div>
-		<p>The sumo build is needed for <code>passwordKeys</code> (Argon2id). In browsers, WebAssembly needs <code>'wasm-unsafe-eval'</code> in the page's <code>script-src</code>.</p>
+		<p>The sumo build is needed for <code>passwordKeys</code> (Argon2id) and X-Wing. <code>libsodium-wrappers-sumo</code> 0.8.4 or later has both. In browsers, WebAssembly needs <code>'wasm-unsafe-eval'</code> in the page's <code>script-src</code>.</p>
 		<h2 id="quick-start">Quick start</h2>
 		<pre><code class="language-ts">import sodium from "libsodium-wrappers-sumo";
 import { createCrypto } from "@ezpriv/crypto";
 
 await sodium.ready;
-const ez = createCrypto(sodium);
+const ez = createCrypto(sodium); // X-Wing key pairs; createCrypto(sodium, { kem: "X25519" }) for the classical ones
 
 // Sign-up: a key pair, and two ways to unlock it.
 const user = ez.createUserKeys();
@@ -68,14 +68,14 @@ const sealed = ez.sealForUser({ value: bytes, context: "notification", publicKey
 		<p>Encoding (base64, JSON) is up to the app. The <a href="/examples/">examples</a> show each of these in a full flow.</p>
 		<h2 id="concepts">Concepts</h2>
 		<h3>The user's key pair</h3>
-		<p>Each user has an X25519 key pair. The private key, called <code>key_A</code>, is what everything else depends on: it opens the user's group keys and every value sealed to them. The server stores the public key and never <code>key_A</code>.</p>
+		<p>Each user has a key pair: X-Wing by default (a 1216-byte public key, ML-KEM-768 and X25519 together), or X25519 (32 bytes) with <code>kem: "X25519"</code>. The private key, called <code>key_A</code>, is 32 bytes either way. It is what everything else depends on: it opens the user's group keys and every value sealed to them. The server stores the public key and never <code>key_A</code>.</p>
 		<h3>Ways to unlock <code>key_A</code></h3>
 		<p><code>key_A</code> is stored on the server only as wraps: encrypted copies under keys the server can't derive. Each wrap is bound to the user id and to its kind, so one can't pass for another.</p>
 		<div class="table-wrap"><table>
 			<thead><tr><th>Kind</th><th>Wrapping key</th><th>Example</th></tr></thead>
 			<tbody>
 				<tr><td><code>password</code></td><td><code>keyP</code>, from Argon2id over the password</td><td><a href="/examples/01-account-setup/">01</a>, <a href="/examples/02-unlock-with-password/">02</a></td></tr>
-				<tr><td><code>recovery</code></td><td><code>key_R</code>, from 12 BIP-39 words</td><td><a href="/examples/03-recover-with-words/">03</a></td></tr>
+				<tr><td><code>recovery</code></td><td><code>key_R</code>, from 18 BIP-39 words (or the 12 that version 1 made)</td><td><a href="/examples/03-recover-with-words/">03</a></td></tr>
 				<tr><td><code>passkey:&lt;credentialId&gt;</code></td><td><code>key_F</code>, from a passkey's PRF output</td><td><a href="/examples/04-passkey-prf/">04</a></td></tr>
 				<tr><td>another device</td><td>platform storage, or a QR link</td><td><a href="/examples/05-device-and-synced-copies/">05</a>, <a href="/examples/11-qr-sign-in/">11</a></td></tr>
 			</tbody>
@@ -86,15 +86,17 @@ const sealed = ez.sealForUser({ value: bytes, context: "notification", publicKey
 		<p>Anyone with a user's public key can seal a value to it, and only the user opens it. The server uses this for incoming data and the sender's app for push notifications. A <code>context</code> such as <code>inbound</code> or <code>notification</code> keeps one kind from passing for another.</p>
 		<h3>Linking a browser</h3>
 		<p>A new browser shows a QR code with a one-time public key and a secret. The phone seals the user's key pair for it. The secret goes from screen to camera, never to the server.</p>
+		<h3>Settings</h3>
+		<p><code>createCrypto(sodium, { kem, accept })</code> picks the kind of key pair new users and link requests get (<code>kem</code>, default <code>"X-Wing"</code>) and the suites the instance seals to and opens (<code>accept</code>, default <code>[kem]</code>). A ciphertext always uses the suite of the recipient's public key. An app with existing X25519 users can pass <code>{ kem: "X-Wing", accept: ["X-Wing", "X25519"] }</code> while they move over; leaving X25519 out of <code>accept</code> keeps a server from handing out a classical key in place of an X-Wing one.</p>
 		<h3>Errors</h3>
 		<p>Every error is a plain <code>Error</code> whose message starts with <code>ezpriv:</code>, the same on every runtime, for example <code>ezpriv: cannot decrypt</code> or <code>ezpriv: wrong context</code>. See the <a href="/guide/api/#errors">API reference</a>.</p>
 		<h2 id="format">The format</h2>
-		<p>Every ciphertext starts with the version byte <code>0x01</code>. There are two kinds plus one composite:</p>
+		<p>Every ciphertext starts with one byte: <code>0x01</code> for Encrypted, and for Sealed the suite of the recipient's key (<code>0x01</code> X25519, <code>0x02</code> X-Wing). There are two kinds plus one composite:</p>
 		<div class="table-wrap"><table>
 			<thead><tr><th>Kind</th><th>Bytes</th><th>Used by</th></tr></thead>
 			<tbody>
 				<tr><td>Encrypted</td><td><code>0x01 ‖ nonce (24) ‖ XChaCha20-Poly1305 ciphertext and tag</code></td><td><code>wrapKey</code>, <code>encryptRow</code></td></tr>
-				<tr><td>Sealed</td><td><code>0x01 ‖ crypto_box_seal(header ‖ payload)</code></td><td><code>sealGroupKey</code>, <code>sealForUser</code></td></tr>
+				<tr><td>Sealed</td><td><code>0x02 ‖ X-Wing ciphertext (1120) ‖ nonce (24) ‖ XChaCha20-Poly1305(header ‖ payload) and tag</code>, or <code>0x01 ‖ crypto_box_seal(header ‖ payload)</code> for an X25519 key</td><td><code>sealGroupKey</code>, <code>sealForUser</code></td></tr>
 				<tr><td>Linked</td><td>an Encrypted value under the QR secret, inside a Sealed box</td><td><code>sealForLink</code></td></tr>
 			</tbody>
 		</table></div>
@@ -102,9 +104,10 @@ const sealed = ez.sealForUser({ value: bytes, context: "notification", publicKey
 		<h2 id="other-languages">Other languages</h2>
 		<p>The iOS Notification Service Extension and the Android notification service can't run JavaScript, so the repo has a small <code>openSealed</code> for each:</p>
 		<ul>
-			<li><a href="https://github.com/ezpriv/crypto/tree/main/ports/swift"><code>ports/swift</code></a>: a Swift package on swift-sodium, tested against the vectors.</li>
-			<li><a href="https://github.com/ezpriv/crypto/tree/main/ports/kotlin"><code>ports/kotlin</code></a>: one file on lazysodium-android. Not tested yet.</li>
+			<li><a href="https://github.com/ezpriv/crypto/tree/main/ports/swift"><code>ports/swift</code></a>: a Swift package on swift-sodium 0.12.0. Opens both suites.</li>
+			<li><a href="https://github.com/ezpriv/crypto/tree/main/ports/kotlin"><code>ports/kotlin</code></a>: a Gradle project on JNA and libsodium 1.0.22. Opens both suites.</li>
 		</ul>
+		<p>Both are tested against the vectors and against each other's ciphertexts (<a href="https://github.com/ezpriv/crypto/tree/main/vectors/cross"><code>vectors/cross/</code></a>).</p>
 		<h2 id="development">Development</h2>
 		<pre><code class="language-bash">pnpm install
 pnpm test          # Vitest, including vectors/vectors.json

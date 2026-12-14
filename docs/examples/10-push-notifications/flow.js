@@ -43,7 +43,7 @@ export default {
 			to: "push",
 			carry: "cipher:New activity + sealed",
 			call: '{ aps: { alert: fallback, "mutable-content": 1 }, ezpriv: base64url(sealed) }',
-			text: "Apple and Google see only the fallback text and the sealed bytes, well under 4 KB.",
+			text: "Apple and Google see only the fallback text and the sealed bytes, about 1.6 KB in base64, under the 4 KB limit.",
 		},
 		{
 			title: "Deliver",

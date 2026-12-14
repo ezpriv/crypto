@@ -1,4 +1,4 @@
-// Forgotten password: the 12 recovery words give key_A back, and the user picks a new password.
+// Forgotten password: the 18 recovery words give key_A back, and the user picks a new password.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
@@ -49,7 +49,7 @@ const typed = `  ${words.toUpperCase().split(" ").join("   ")}\n`;
 const keyR = ez.keyFromWords(typed);
 assert.deepEqual(keyR, ez.keyFromWords(words));
 
-// The recovery wrap is useless without the words (128 random bits), so the server can hand
+// The recovery wrap is useless without the words (192 random bits), so the server can hand
 // it out by email. In a real app: rate-limit this and email the user that it happened.
 const privateKey = ez.unwrapKey({
 	wrapped: wraps.get(`${userId}/recovery`) ?? new Uint8Array(),

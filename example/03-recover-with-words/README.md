@@ -1,6 +1,6 @@
-# 03 · Recover with the 12 words
+# 03 · Recover with the 18 words
 
-**Feature.** A user who forgot their password types the 12 recovery words, chooses a new password and is back in, with all their data. Behind that, the phone derives `key_R` from the words, unwraps the `recovery` wrap to get `key_A`, proves to the server that it holds `key_A`, and uploads a new `password` wrap with a new salt and `authKey`. No group key and no row is re-encrypted.
+**Feature.** A user who forgot their password types the 18 recovery words, chooses a new password and is back in, with all their data. Behind that, the phone derives `key_R` from the words, unwraps the `recovery` wrap to get `key_A`, proves to the server that it holds `key_A`, and uploads a new `password` wrap with a new salt and `authKey`. No group key and no row is re-encrypted.
 
 **Why.** Passwords get forgotten. Without a second way in, a forgotten password would lose every group and row for good, since the server can't decrypt anything.
 
@@ -10,7 +10,7 @@
 sequenceDiagram
     participant Phone
     participant Server
-    Note over Phone: The user types the 12 words, in any case and spacing
+    Note over Phone: The user types the 18 words, in any case and spacing
     Phone->>Phone: keyFromWords gives key_R, after checking the checksum
     Phone->>Server: ask for the recovery wrap by email
     Server-->>Phone: userId and recovery wrap
@@ -45,7 +45,8 @@ const passwordWrap = ez.wrapKey({ key: privateKey, wrappingKey: keyP, userId, ki
 ## Pros
 
 - Changing the password re-wraps one 32-byte key. Groups, rows and sealed values stay untouched, however much data the user has.
-- The words carry 128 random bits, so the recovery wrap is safe to hand out by email: nobody can guess the words.
+- The words carry 192 random bits, so the recovery wrap is safe to hand out by email: nobody can guess the words, even with a quantum computer.
+- The 12 words that version 1 made still work and give the same key, so older recovery wraps keep opening.
 - Case and extra spaces don't matter, and the BIP-39 checksum catches most mistyped words before any decryption.
 - The sealed challenge lets the server check the phone holds `key_A` without ever seeing it.
 

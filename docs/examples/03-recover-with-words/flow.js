@@ -5,7 +5,7 @@ export default {
 			name: "Phone",
 			kind: "phone",
 			note: "password forgotten",
-			holds: ["secret:12 words (paper)"],
+			holds: ["secret:18 words (paper)"],
 		},
 		{
 			id: "server",
@@ -21,7 +21,7 @@ export default {
 	],
 	steps: [
 		{
-			title: "Type the 12 words",
+			title: "Type the 18 words",
 			at: "phone",
 			call: 'ez.keyFromWords("  ABANDON   ability … ")',
 			text: "Case and extra spaces don't matter. The BIP-39 checksum catches most typos before any decryption.",
@@ -32,7 +32,7 @@ export default {
 			from: "phone",
 			to: "server",
 			carry: "plain:email",
-			text: "Safe to hand out by email: without the words (128 random bits) the wrap is useless.",
+			text: "Safe to hand out by email: without the words (192 random bits) the wrap is useless.",
 		},
 		{
 			title: "Recovery wrap",

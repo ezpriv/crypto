@@ -70,10 +70,20 @@ jobs:
       - run: swift test
         working-directory: ports/swift
 
+  kotlin:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      # libsodium 1.0.22 or later: the first with X-Wing. The tests fail on an older one.
+      - run: brew install libsodium
+      - run: ./gradlew test --no-daemon
+        working-directory: ports/kotlin
+
   # The one check to require on main: it fails unless every job above succeeded.
   ci:
     if: always()
-    needs: [trivy, lint, test, swift]
+    needs: [trivy, lint, test, swift, kotlin]
     runs-on: ubuntu-latest
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')

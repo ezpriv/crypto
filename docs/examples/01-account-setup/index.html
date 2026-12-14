@@ -4,7 +4,7 @@
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<title>01 · Account setup · ezpriv/crypto</title>
-	<meta name="description" content="The user signs up with an email and a password, and writes down 12 recovery words shown once.">
+	<meta name="description" content="The user signs up with an email and a password, and writes down 18 recovery words shown once.">
 	<meta name="theme-color" content="#0a0f1e">
 	<link rel="canonical" href="https://ezpriv.xyz/examples/01-account-setup/">
 	<link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -29,7 +29,7 @@
 		<div class="crumbs"><a href="/examples/">Examples</a> / 01</div>
 		<span class="eyebrow">Example 01</span>
 		<h1>Account setup</h1>
-		<p class="lead">The user signs up with an email and a password, and writes down 12 recovery words shown once.</p>
+		<p class="lead">The user signs up with an email and a password, and writes down 18 recovery words shown once.</p>
 		<div class="links">
 			<a class="button" href="#in-practice">In practice</a>
 			<a class="button" href="#flow">Step-by-step flow</a>
@@ -39,7 +39,7 @@
 
 		<h2 id="in-practice"><span class="section-tag">1</span>In practice</h2>
 		<div class="prose">
-			<p><strong>What the user sees.</strong> The user signs up with an email and a password, and writes down 12 recovery words shown once. Behind that, the phone makes the user's key pair, derives two keys from the password with Argon2id, and encrypts the private key (<code>key_A</code>) twice: under the password and under the words. The server receives the public key, the salt, the Argon2id parameters, both wraps and <code>authKey</code>, and keeps only a hash of <code>authKey</code>.</p>
+			<p><strong>What the user sees.</strong> The user signs up with an email and a password, and writes down 18 recovery words shown once. Behind that, the phone makes the user's key pair, derives two keys from the password with Argon2id, and encrypts the private key (<code>key_A</code>) twice: under the password and under the words. The server receives the public key, the salt, the Argon2id parameters, both wraps and <code>authKey</code>, and keeps only a hash of <code>authKey</code>.</p>
 			<p><strong>Why.</strong> Every other example depends on <code>key_A</code>. The server has to store it, so that the user gets it back on a new phone, without being able to read it. The password never leaves the phone: with it, the server could derive <code>keyP</code> and unwrap <code>key_A</code>.</p>
 			
 		</div>

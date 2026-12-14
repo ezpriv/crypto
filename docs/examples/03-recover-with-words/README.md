@@ -1,4 +1,4 @@
-# 03 · Recover with the 12 words
+# 03 · Recover with the 18 words
 
 This folder is published at **[https://ezpriv.xyz/examples/03-recover-with-words/](https://ezpriv.xyz/examples/03-recover-with-words/)**.
 

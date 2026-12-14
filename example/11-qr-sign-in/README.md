@@ -68,6 +68,7 @@ The `example-link:` prefix is the app's own, so neither another app nor the syst
 
 - **Linking trusts whoever shows the QR code.** If an attacker gets the user to scan the attacker's code (a phishing page that shows its own QR), the attacker's computer gets `key_A` ([SPEC.md, Limits](../../SPEC.md#limits)). The phone must ask the user to confirm, with what the server saw of that browser (type, rough location), and the app's prefix keeps other apps from scanning it for you.
 - **The QR code is secret until it's used.** A photo of it is enough to forge a link to that computer. Keep channels short-lived.
+- **The QR code is large.** An X-Wing public key is 1216 bytes, so the code carries about 1.7 KB of text and is dense. Show it big enough for a phone camera to read from the screen.
 - **The browser then holds `key_A`,** with the risks of any web copy ([05](../05-device-and-synced-copies)): scripts on the page can read it. Offer "sign out of all browsers".
 - **The whole key pair moves.** There's no per-device key to revoke. Removing a computer's access means signing it out; it keeps any key it copied.
 

@@ -1,0 +1,23 @@
+{
+	"name": "ezpriv-device-checks",
+	"version": "1.0.0",
+	"main": "index.ts",
+	"dependencies": {
+		"@ezpriv/crypto": "file:../..",
+		"expo": "55.0.32",
+		"react": "19.2.0",
+		"react-native": "0.83.10",
+		"react-native-libsodium": "github:mvargas33/react-native-libsodium#46ab51df630f63a6433722804c33a03bc05d084a"
+	},
+	"devDependencies": {
+		"@types/react": "19.2.18",
+		"typescript": "5.9.3"
+	},
+	"scripts": {
+		"ios": "expo run:ios",
+		"android": "expo run:android",
+		"start": "expo start",
+		"typecheck": "tsc --noEmit"
+	},
+	"private": true
+}

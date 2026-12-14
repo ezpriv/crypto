@@ -2,13 +2,13 @@
 
 Runnable examples of `@ezpriv/crypto` in a typical end-to-end encrypted app: users with their own data, groups with shared data, data that arrives from outside, lists shared by link, a phone app and a web version for computers. Each folder has an `index.ts` that runs every party (phone, computer, server) in one process and checks the result with `node:assert`, and a `README.md` that explains the feature, its flow, and its limits.
 
-Everything outside the library is simulated in-process and marked `// In a real app: …`: the server and its database, the keychain, WebAuthn, the camera, push delivery. [`_shared/setup.ts`](_shared/setup.ts) loads libsodium, creates the library, and holds the stand-in server and the byte helpers.
+Everything outside the library is simulated in-process and marked `// In a real app: …`: the server and its database, the keychain, WebAuthn, the camera, push delivery. [`_shared/setup.ts`](_shared/setup.ts) loads libsodium, creates the library with its default settings (X-Wing key pairs, only X-Wing accepted), and holds the stand-in server and the byte helpers.
 
 | Example | What it shows | Functions |
 |---|---|---|
 | [01 · Account setup](01-account-setup) | Sign-up: a key pair, a password wrap and a recovery wrap. What the server holds | `createUserKeys`, `newSalt`, `passwordKeys`, `wrapKey`, `newRecoveryWords`, `keyFromWords` |
 | [02 · Unlock with a password](02-unlock-with-password) | A new phone gets `key_A` back. Fake salts for unknown emails, parameter floor and cap | `passwordKeys`, `unwrapKey`, `sealForUser`, `openSealed` |
-| [03 · Recover with the 12 words](03-recover-with-words) | A forgotten password: unwrap with the words, choose a new password, re-encrypt nothing | `keyFromWords`, `unwrapKey`, `passwordKeys`, `wrapKey` |
+| [03 · Recover with the 18 words](03-recover-with-words) | A forgotten password: unwrap with the words, choose a new password, re-encrypt nothing | `keyFromWords`, `unwrapKey`, `passwordKeys`, `wrapKey` |
 | [04 · Unlock with a passkey](04-passkey-prf) | A passkey's PRF output as another way in, one row per passkey | `keyFromPrf`, `wrapKey`, `unwrapKey` |
 | [05 · Device and synced copies](05-device-and-synced-copies) | Where `key_A` is kept after unlock: keychain, iCloud Keychain, Block Store, IndexedDB | none (the platform's job) |
 | [06 · Group rows](06-group-rows) | A group key sealed to each member, encrypted shared records, moved or changed rows refused | `newGroupKey`, `sealGroupKey`, `openGroupKey`, `encryptRow`, `decryptRow` |

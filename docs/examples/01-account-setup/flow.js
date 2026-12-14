@@ -14,7 +14,7 @@ export default {
 			title: "Make the key pair",
 			at: "phone",
 			call: "ez.createUserKeys()",
-			text: "An X25519 key pair. The private key, key_A, is what every other step protects.",
+			text: "An X-Wing key pair: a 1216-byte public key (ML-KEM-768 and X25519) and a 32-byte private key, key_A, which every other step protects.",
 			add: { phone: ["secret:key_A", "public:publicKey"] },
 		},
 		{
@@ -32,11 +32,11 @@ export default {
 			add: { phone: ["cipher:password wrap"] },
 		},
 		{
-			title: "Show 12 recovery words",
+			title: "Show 18 recovery words",
 			at: "phone",
 			call: "ez.newRecoveryWords()",
 			text: "Shown once for Ana to write down. They're never sent, stored or logged.",
-			add: { phone: ["secret:12 words"] },
+			add: { phone: ["secret:18 words"] },
 		},
 		{
 			title: "Wrap key_A under the words",
@@ -74,7 +74,7 @@ export default {
 			title: "Forget what isn't needed",
 			at: "phone",
 			text: "The phone keeps key_A in its keychain (example 05). The server can restore the account but can't open anything.",
-			drop: { phone: ["password", "keyP", "authKey", "12 words"] },
+			drop: { phone: ["password", "keyP", "authKey", "18 words"] },
 		},
 	],
 };

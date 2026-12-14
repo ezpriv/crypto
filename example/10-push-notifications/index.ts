@@ -42,10 +42,10 @@ for (const userId of ["ana", "carla"]) {
 }
 show("Push payload for Ana", delivered[0]?.payload);
 
-// APNs and FCM accept 4 KB. Keep sealed payloads well under it: the seal adds 84 bytes,
-// base64 adds a third.
+// APNs and FCM accept 4 KB. Keep sealed payloads under it: sealing to an X-Wing key adds 1196 bytes
+// (suite byte, X-Wing ciphertext, nonce, tag, context header), base64 adds a third.
 for (const { payload } of delivered) {
-	assert.ok(Buffer.byteLength(JSON.stringify(payload)) < 1024);
+	assert.ok(Buffer.byteLength(JSON.stringify(payload)) < 2048);
 }
 
 // The recipient's phone, before showing it. In a real app this runs in the iOS Notification

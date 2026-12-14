@@ -27,22 +27,23 @@
 	<main>
 		<span class="eyebrow">Guide</span>
 		<h1>API reference</h1>
-		<p class="lead">One entry point, <code>createCrypto(sodium)</code>, returns every function. Each takes and returns <code>Uint8Array</code>, and a function with more than three inputs takes one object.</p>
+		<p class="lead">One entry point, <code>createCrypto(sodium, settings?)</code>, returns every function. Each takes and returns <code>Uint8Array</code>, and a function with more than three inputs takes one object.</p>
 		<ul class="toc"><li><a href="#createCrypto"><code>createCrypto</code></a></li><li><a href="#createUserKeys"><code>createUserKeys</code></a></li><li><a href="#newGroupKey"><code>newGroupKey</code></a></li><li><a href="#newSalt"><code>newSalt</code></a></li><li><a href="#passwordKeys"><code>passwordKeys</code></a></li><li><a href="#newRecoveryWords"><code>newRecoveryWords</code></a></li><li><a href="#keyFromWords"><code>keyFromWords</code></a></li><li><a href="#keyFromPrf"><code>keyFromPrf</code></a></li><li><a href="#wrapKey"><code>wrapKey</code></a></li><li><a href="#unwrapKey"><code>unwrapKey</code></a></li><li><a href="#encryptRow"><code>encryptRow</code></a></li><li><a href="#decryptRow"><code>decryptRow</code></a></li><li><a href="#sealGroupKey"><code>sealGroupKey</code></a></li><li><a href="#openGroupKey"><code>openGroupKey</code></a></li><li><a href="#sealForUser"><code>sealForUser</code></a></li><li><a href="#openSealed"><code>openSealed</code></a></li><li><a href="#newLinkRequest"><code>newLinkRequest</code></a></li><li><a href="#sealForLink"><code>sealForLink</code></a></li><li><a href="#openLink"><code>openLink</code></a></li><li><a href="#constants">Constants and types</a></li><li><a href="#errors">Errors</a></li></ul>
 		<div class="prose">
 		<section class="api-entry" id="createCrypto">
 			<h3>createCrypto</h3>
-			<pre class="sig"><code class="language-ts">createCrypto(sodium: Sodium): Crypto</code></pre>
+			<pre class="sig"><code class="language-ts">createCrypto(sodium: Sodium, settings?: { kem?: Kem; accept?: Kem[] }): Crypto</code></pre>
 			<p>Returns every function below, bound to the libsodium you pass. Call it after <code>await sodium.ready</code>.</p>
-			
-			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#primitives">Spec</a></p>
+			<p><code>kem</code> (<code>"X-Wing"</code> or <code>"X25519"</code>, default <code>"X-Wing"</code>) is the kind of key pair <code>createUserKeys</code> and <code>newLinkRequest</code> make. <code>accept</code> (default <code>[kem]</code>) lists the suites the instance seals to and opens; sealing to or opening any other fails. A ciphertext always uses the suite of the recipient's public key, not <code>kem</code>. The returned object has a frozen <code>settings</code> property with both values.</p>
+			<p><strong>Throws:</strong> <code>unknown kem</code>, <code>accept must include kem</code>.</p>
+			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#suites">Spec</a></p>
 		</section>
 		<section class="api-entry" id="createUserKeys">
 			<h3>createUserKeys</h3>
 			<pre class="sig"><code class="language-ts">createUserKeys(): KeyPair</code></pre>
-			<p>A user's X25519 key pair (<code>crypto_box_keypair</code>). <code>privateKey</code> is <code>key_A</code>.</p>
+			<p>A user's key pair, of kind <code>settings.kem</code>. <code>privateKey</code> is <code>key_A</code>, 32 bytes. X-Wing (<code>crypto_kem_xwing_keypair</code>): a 1216-byte public key (ML-KEM-768 and X25519) and the 32-byte X-Wing seed as private key. X25519 (<code>crypto_box_keypair</code>): 32 and 32 bytes.</p>
 			
-			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#primitives">Spec</a></p>
+			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#suites">Spec</a></p>
 		</section>
 		<section class="api-entry" id="newGroupKey">
 			<h3>newGroupKey</h3>
@@ -68,15 +69,15 @@
 		<section class="api-entry" id="newRecoveryWords">
 			<h3>newRecoveryWords</h3>
 			<pre class="sig"><code class="language-ts">newRecoveryWords(): string</code></pre>
-			<p>12 English BIP-39 words carrying 128 random bits. Show them once.</p>
+			<p>18 English BIP-39 words carrying 192 random bits. Show them once.</p>
 			
 			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#derived-keys">Spec</a></p>
 		</section>
 		<section class="api-entry" id="keyFromWords">
 			<h3>keyFromWords</h3>
 			<pre class="sig"><code class="language-ts">keyFromWords(words: string): Uint8Array</code></pre>
-			<p><code>key_R</code> from the 12 words. Trims, lowercases and joins with single spaces first, so case and extra spaces don't matter.</p>
-			<p><strong>Throws:</strong> <code>invalid recovery words</code> (an unknown word, a bad checksum or a word count BIP-39 doesn't allow), without quoting what was typed. A valid phrase of more than 12 words gives <code>recovery entropy must be 16 bytes</code>.</p>
+			<p><code>key_R</code> from the 18 words, or from the 12 that version 1 made (same key as before). Trims, lowercases and joins with single spaces first, so case and extra spaces don't matter.</p>
+			<p><strong>Throws:</strong> <code>invalid recovery words</code> (an unknown word, a bad checksum, or a count other than 18 or 12), without quoting what was typed.</p>
 			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#derived-keys">Spec</a></p>
 		</section>
 		<section class="api-entry" id="keyFromPrf">
@@ -117,35 +118,35 @@
 		<section class="api-entry" id="sealGroupKey">
 			<h3>sealGroupKey</h3>
 			<pre class="sig"><code class="language-ts">sealGroupKey({ groupKey, groupId, publicKey }): Uint8Array</code></pre>
-			<p>Seals a group key to one member's public key, bound to the group id.</p>
-			<p><strong>Throws:</strong> <code>groupKey must be 32 bytes</code>, <code>publicKey must be 32 bytes</code>, <code>invalid public key</code> (a key libsodium refuses, such as 32 zero bytes).</p>
+			<p>Seals a group key to one member's public key, bound to the group id. The suite follows the key's length: X-Wing for a 1216-byte key, X25519 for a 32-byte one.</p>
+			<p><strong>Throws:</strong> <code>groupKey must be 32 bytes</code>, <code>publicKey must be 32 or 1216 bytes</code>, <code>suite not accepted</code>, <code>invalid public key</code> (a key libsodium refuses, such as 32 zero bytes).</p>
 			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Spec</a></p>
 		</section>
 		<section class="api-entry" id="openGroupKey">
 			<h3>openGroupKey</h3>
 			<pre class="sig"><code class="language-ts">openGroupKey({ sealed, groupId, keyPair }): Uint8Array</code></pre>
 			<p>Opens a sealed group key with the member's key pair.</p>
-			<p><strong>Throws:</strong> <code>cannot open</code>, <code>wrong context</code> (another group), <code>unsupported version</code>.</p>
+			<p><strong>Throws:</strong> <code>cannot open</code>, <code>wrong context</code> (another group), <code>unsupported version</code>, <code>suite not accepted</code>, <code>privateKey must be 32 bytes</code>, <code>ciphertext too short</code>.</p>
 			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Spec</a></p>
 		</section>
 		<section class="api-entry" id="sealForUser">
 			<h3>sealForUser</h3>
 			<pre class="sig"><code class="language-ts">sealForUser({ value, context, publicKey }): Uint8Array</code></pre>
 			<p>Seals a value to a user's public key: anyone (the server) can seal, only the user opens. <code>context</code> names what it is.</p>
-			<p><strong>Throws:</strong> <code>publicKey must be 32 bytes</code>, <code>invalid public key</code>.</p>
+			<p><strong>Throws:</strong> <code>publicKey must be 32 or 1216 bytes</code>, <code>suite not accepted</code>, <code>invalid public key</code>.</p>
 			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Spec</a></p>
 		</section>
 		<section class="api-entry" id="openSealed">
 			<h3>openSealed</h3>
 			<pre class="sig"><code class="language-ts">openSealed({ sealed, context, keyPair }): Uint8Array</code></pre>
-			<p>Opens a value sealed with <code>sealForUser</code> for the same context. Ported to Swift and Kotlin.</p>
-			<p><strong>Throws:</strong> <code>cannot open</code>, <code>wrong context</code>, <code>unsupported version</code>.</p>
+			<p>Opens a value sealed with <code>sealForUser</code> for the same context. Ported to Swift and Kotlin, both suites.</p>
+			<p><strong>Throws:</strong> <code>cannot open</code>, <code>wrong context</code>, <code>unsupported version</code>, <code>suite not accepted</code>, <code>privateKey must be 32 bytes</code>, <code>ciphertext too short</code>.</p>
 			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Spec</a></p>
 		</section>
 		<section class="api-entry" id="newLinkRequest">
 			<h3>newLinkRequest</h3>
 			<pre class="sig"><code class="language-ts">newLinkRequest(): LinkRequest</code></pre>
-			<p>A one-time key pair and a 32-byte secret for a new browser. Its QR code carries <code>publicKey</code> and <code>secret</code>; the private key never leaves the browser.</p>
+			<p>A one-time key pair of kind <code>settings.kem</code> (a 1216-byte public key for X-Wing, 32 bytes for X25519) and a 32-byte secret for a new browser. Its QR code carries <code>publicKey</code> and <code>secret</code>; the private key never leaves the browser.</p>
 			
 			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Spec</a></p>
 		</section>
@@ -153,27 +154,31 @@
 			<h3>sealForLink</h3>
 			<pre class="sig"><code class="language-ts">sealForLink({ userKeys, channelId, userId, linkPublicKey, linkSecret }): Uint8Array</code></pre>
 			<p>On the phone: encrypts the user's key pair under the QR secret, then seals it to the browser's one-time public key. Ask the user to confirm first: whoever showed the QR code gets the private key.</p>
-			<p><strong>Throws:</strong> <code>privateKey must be 32 bytes</code>, <code>publicKey must be 32 bytes</code>, <code>key must be 32 bytes</code>, <code>invalid public key</code> (the link public key from the QR code).</p>
+			<p><strong>Throws:</strong> <code>privateKey must be 32 bytes</code>, <code>publicKey must be 32 or 1216 bytes</code>, <code>key must be 32 bytes</code>, <code>suite not accepted</code>, <code>invalid public key</code> (the link public key from the QR code).</p>
 			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Spec</a></p>
 		</section>
 		<section class="api-entry" id="openLink">
 			<h3>openLink</h3>
 			<pre class="sig"><code class="language-ts">openLink({ sealed, channelId, userId, linkKeys }): KeyPair</code></pre>
 			<p>In the browser: opens the user's key pair. Compare the returned <code>publicKey</code> with the account's before using the keys.</p>
-			<p><strong>Throws:</strong> <code>cannot open</code>, <code>cannot decrypt</code>, <code>wrong context</code>, <code>linked keys don't match</code>.</p>
+			<p><strong>Throws:</strong> <code>cannot open</code>, <code>cannot decrypt</code>, <code>wrong context</code>, <code>suite not accepted</code>, <code>linked keys must be 64 or 1248 bytes</code>, <code>linked keys don't match</code>.</p>
 			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Spec</a></p>
 		</section>
 		<h2 id="constants">Constants and types</h2>
 		<pre><code class="language-ts">import { createCrypto, frame, VERSION, DEFAULT_PASSWORD_PARAMS } from "@ezpriv/crypto";
-import type { Crypto, KeyPair, LinkRequest, PasswordParams, Sodium } from "@ezpriv/crypto";
+import type { Crypto, Kem, KeyPair, LinkRequest, PasswordParams, Settings, Sodium } from "@ezpriv/crypto";
 
-VERSION; // 1: first byte of every ciphertext and first field of every frame
+VERSION; // 1: first byte of every Encrypted ciphertext and first field of its frame
 DEFAULT_PASSWORD_PARAMS; // { opsLimit: 3, memLimit: 64 * 1024 * 1024 }
 frame(["1", "ezpriv/row", "records", "42"]); // "1:1,10:ezpriv/row,7:records,2:42,"
 
 interface KeyPair { publicKey: Uint8Array; privateKey: Uint8Array }
 interface LinkRequest extends KeyPair { secret: Uint8Array }
-interface PasswordParams { opsLimit: number; memLimit: number /* bytes */ }</code></pre>
+interface PasswordParams { opsLimit: number; memLimit: number /* bytes */ }
+type Kem = "X-Wing" | "X25519";
+interface Settings { kem?: Kem; accept?: Kem[] }
+
+ez.settings; // { kem: "X-Wing", accept: ["X-Wing"] }, frozen</code></pre>
 		<p><code>Sodium</code> lists the libsodium functions the package calls, and nothing else. <code>libsodium-wrappers-sumo</code> and <code>react-native-libsodium</code> both satisfy it.</p>
 		<h2 id="errors">Errors</h2>
 		<p>Every error is a plain <code>Error</code> whose message starts with <code>ezpriv:</code>. libsodium's own errors are caught and replaced, so the messages are the same on every runtime.</p>
@@ -182,15 +187,20 @@ interface PasswordParams { opsLimit: number; memLimit: number /* bytes */ }</cod
 			<tbody>
 				<tr><td><code>ezpriv: cannot decrypt</code></td><td>Wrong key, or the ciphertext was moved (other table, id, user or kind) or changed</td></tr>
 				<tr><td><code>ezpriv: cannot open</code></td><td>Sealed to another public key, or changed</td></tr>
+				<tr><td><code>ezpriv: suite not accepted</code></td><td>Sealing to, or opening, a suite this instance's <code>accept</code> leaves out</td></tr>
 				<tr><td><code>ezpriv: wrong context</code></td><td>Opened with another group id, context, channel or user than it was sealed for</td></tr>
-				<tr><td><code>ezpriv: unsupported version</code></td><td>The first byte isn't <code>0x01</code></td></tr>
+				<tr><td><code>ezpriv: unsupported version</code></td><td>The first byte isn't <code>0x01</code> for Encrypted, or <code>0x01</code> or <code>0x02</code> for Sealed</td></tr>
 				<tr><td><code>ezpriv: ciphertext too short</code></td><td>Truncated input</td></tr>
-				<tr><td><code>ezpriv: &lt;name&gt; must be &lt;n&gt; bytes</code></td><td>A key, salt or PRF output of the wrong length, or a valid recovery phrase of more than 12 words</td></tr>
+				<tr><td><code>ezpriv: &lt;name&gt; must be &lt;n&gt; bytes</code></td><td>A key, salt or PRF output of the wrong length</td></tr>
+				<tr><td><code>ezpriv: publicKey must be 32 or 1216 bytes</code></td><td>A public key that is neither X25519 nor X-Wing</td></tr>
 				<tr><td><code>ezpriv: password params …</code></td><td>Argon2id parameters that aren't integers, or are outside the floor and cap</td></tr>
-				<tr><td><code>ezpriv: invalid public key</code></td><td>Sealing to a public key libsodium refuses, such as 32 zero bytes</td></tr>
+				<tr><td><code>ezpriv: invalid public key</code></td><td>Sealing to a public key libsodium refuses, such as 32 zero bytes, or an X-Wing key whose ML-KEM half is out of range</td></tr>
 				<tr><td><code>ezpriv: cannot hash password</code></td><td>Argon2id failed, for example when it can't allocate its memory</td></tr>
-				<tr><td><code>ezpriv: invalid recovery words</code></td><td>An unknown word, a bad checksum or a word count BIP-39 doesn't allow</td></tr>
+				<tr><td><code>ezpriv: invalid recovery words</code></td><td>An unknown word, a bad checksum, or a count other than 18 or 12</td></tr>
+				<tr><td><code>ezpriv: linked keys must be 64 or 1248 bytes</code></td><td><code>openLink</code> got a payload that isn't a private key and an X25519 or X-Wing public key</td></tr>
 				<tr><td><code>ezpriv: linked keys don't match</code></td><td><code>openLink</code> got a private key that doesn't belong to the public key</td></tr>
+				<tr><td><code>ezpriv: unknown kem</code></td><td><code>createCrypto</code> got a <code>kem</code> or an <code>accept</code> entry other than <code>"X-Wing"</code> or <code>"X25519"</code></td></tr>
+				<tr><td><code>ezpriv: accept must include kem</code></td><td><code>createCrypto</code> got an <code>accept</code> list without its own <code>kem</code></td></tr>
 			</tbody>
 		</table></div>
 		</div>

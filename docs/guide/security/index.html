@@ -33,6 +33,7 @@
 		<ul>
 			<li>The server, its backups and anyone who breaches its database see public keys, salts and ciphertexts, never a password, recovery words, <code>key_A</code> or a group key.</li>
 			<li>Ciphertexts are bound to what they belong to: a row to its table and id, a wrap to its user and kind, a sealed value to its context. Moved or changed bytes are refused.</li>
+			<li>Sealed values, group keys and linked keys use X-Wing by default: ML-KEM-768 (NIST category 3) combined with X25519, so a ciphertext recorded today stays closed to a future quantum computer unless both are broken. With <code>accept</code> left at its default, a server can't move a user back to X25519 by handing out a classical key.</li>
 			<li>Argon2id parameters have a floor and a cap, so a server can't make keys cheap to crack or crash a phone.</li>
 			<li>It writes no cryptography of its own: every primitive is libsodium's.</li>
 		</ul>
@@ -42,12 +43,13 @@
 		<div class="callout"><strong>No forward secrecy.</strong> Whoever gets a private key can open everything sealed to it.</div>
 		<div class="callout"><strong>No key rotation bookkeeping.</strong> The app records which group key version encrypted each row.</div>
 		<div class="callout"><strong>JavaScript can't wipe memory.</strong> Keys stay until garbage collection.</div>
-		<div class="callout"><strong>No post-quantum protection yet.</strong> A later version byte will mark a hybrid scheme.</div>
+		<div class="callout"><strong>Post-quantum for confidentiality only.</strong> X-Wing protects recorded ciphertexts against "harvest now, decrypt later" at NIST category 3. Nothing is signed yet, so authenticity is neither classical nor post-quantum. Keys made with <code>kem: "X25519"</code>, and values sealed to them, have no post-quantum protection; an instance that lists <code>"X25519"</code> in <code>accept</code> will seal to such keys if the server hands one out. XChaCha20 and BLAKE2b have 256-bit keys and outputs but aren't on NIST's lists.</div>
 		<p>These come from the <a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#limits">Limits section of SPEC.md</a>, which is the authoritative list.</p>
 		<h2 id="checklist">Before you ship</h2>
 		<ul>
 			<li>Before <code>sealForLink</code>, show a confirmation on the phone, and in the browser compare the <code>publicKey</code> that <code>openLink</code> returns with the account's.</li>
 			<li>Put both <code>publicKey</code> and <code>secret</code> from <code>newLinkRequest</code> in the QR code, never send the secret to the server, and treat the code as secret until it's used.</li>
+			<li>Leave <code>accept</code> at its default (<code>["X-Wing"]</code>) once every user has an X-Wing key pair, so a classical key from the server is refused.</li>
 			<li>Require long passwords and rate-limit sign-in: whoever holds the database can still guess weak passwords offline, one Argon2id run per guess.</li>
 			<li>Keep passwords, recovery words, keys and decrypted values out of logs and crash reports.</li>
 			<li>On the web, serve a strict Content-Security-Policy (with <code>'wasm-unsafe-eval'</code> for libsodium): any script on the page can read the keys it holds.</li>

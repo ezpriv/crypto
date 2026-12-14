@@ -51,7 +51,7 @@ The notification code can't run JavaScript, so it uses the ports, tested against
 
 - The text exists in the clear only on the sender's and the recipient's phones.
 - The fallback text means a push still makes sense when it can't be opened (signed out, no key on this device yet).
-- Sealing adds 84 bytes before base64 (version byte, 48 bytes of box, the context header), well under APNs' and FCM's 4 KB.
+- Sealing to an X-Wing key adds 1196 bytes before base64 (suite byte, 1120-byte X-Wing ciphertext, nonce, tag, context header). In base64 that's about 1.6 KB, under APNs' and FCM's 4 KB, with room left for the text.
 - The context is bound: sealed inbound data ([09](../09-sealed-ingest)) can't be shown as a notification.
 
 ## Cons and limits

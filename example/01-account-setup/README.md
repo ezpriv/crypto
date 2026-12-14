@@ -1,6 +1,6 @@
 # 01 · Account setup
 
-**Feature.** The user signs up with an email and a password, and writes down 12 recovery words shown once. Behind that, the phone makes the user's key pair, derives two keys from the password with Argon2id, and encrypts the private key (`key_A`) twice: under the password and under the words. The server receives the public key, the salt, the Argon2id parameters, both wraps and `authKey`, and keeps only a hash of `authKey`.
+**Feature.** The user signs up with an email and a password, and writes down 18 recovery words shown once. Behind that, the phone makes the user's key pair, derives two keys from the password with Argon2id, and encrypts the private key (`key_A`) twice: under the password and under the words. The server receives the public key, the salt, the Argon2id parameters, both wraps and `authKey`, and keeps only a hash of `authKey`.
 
 **Why.** Every other example depends on `key_A`. The server has to store it, so that the user gets it back on a new phone, without being able to read it. The password never leaves the phone: with it, the server could derive `keyP` and unwrap `key_A`.
 

@@ -1,0 +1,66 @@
+# xcodegen generate → EzprivNotifications.xcodeproj (not committed)
+name: EzprivNotifications
+options:
+  bundleIdPrefix: xyz.ezpriv
+  deploymentTarget:
+    iOS: "16.0"
+packages:
+  EzprivOpen:
+    path: ../../ports/swift
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_STYLE: Automatic
+    GENERATE_INFOPLIST_FILE: YES
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  EzprivNotifications:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: xyz.ezpriv.notifications
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+    dependencies:
+      - target: NotificationService
+  NotificationService:
+    type: app-extension
+    platform: iOS
+    sources:
+      - NotificationService
+      - path: ../../vectors/vectors.json
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: xyz.ezpriv.notifications.service
+        INFOPLIST_KEY_CFBundleDisplayName: NotificationService
+    info:
+      path: NotificationService/Info.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+    dependencies:
+      - package: EzprivOpen
+  NotificationServiceTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - NotificationService/NotificationService.swift
+      - Tests
+      - path: ../../vectors/vectors.json
+        buildPhase: resources
+      - path: ../../vectors/cross
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: EzprivOpen
+schemes:
+  EzprivNotifications:
+    build:
+      targets:
+        EzprivNotifications: all
+    test:
+      targets: [NotificationServiceTests]
