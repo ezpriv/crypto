@@ -7,6 +7,7 @@ import {
 	type Kem,
 	type KeyPair,
 	type LinkRequest,
+	paddedLength,
 	type Sodium,
 } from "../src/index.ts";
 
@@ -186,11 +187,112 @@ describe("vectors", () => {
 				c.decryptRow({
 					encrypted: bytes(row.encrypted),
 					groupKey: bytes(row.groupKey),
+					keyVersion: row.keyVersion,
 					table: row.table,
 					rowId: row.rowId,
 				}),
 			),
 		).toBe(row.value);
+	});
+
+	test("what format 2 wrote opens with the old functions", () => {
+		const [row] = vectors.old.encryptRow;
+
+		expect(
+			hex(
+				c.decryptOldRow({
+					encrypted: bytes(row.encrypted),
+					groupKey: bytes(row.groupKey),
+					table: row.table,
+					rowId: row.rowId,
+				}),
+			),
+		).toBe(row.value);
+		for (const v of vectors.old.sealGroupKey) {
+			expect(
+				hex(
+					c.openOldGroupKey({
+						sealed: bytes(v.sealed),
+						groupId: v.groupId,
+						keyPair: keys[v.recipient] as KeyPair,
+					}),
+				),
+			).toBe(v.groupKey);
+		}
+		for (const v of vectors.old.sealForUser) {
+			const keyPair = keys[v.recipient] as KeyPair;
+			expect(
+				hex(
+					c.openOldSealed({
+						sealed: bytes(v.sealed),
+						context: v.context,
+						keyPair,
+					}),
+				),
+			).toBe(v.value);
+			expect(() =>
+				c.openSealed({ sealed: bytes(v.sealed), context: v.context, keyPair }),
+			).toThrow(/^ezpriv: wrong context$/);
+		}
+	});
+
+	test("padded lengths follow SPEC.md", () => {
+		for (const { n, padded } of vectors.paddedLength) {
+			expect(paddedLength(n)).toBe(padded);
+		}
+	});
+
+	test("signing keys, identities and fingerprints follow SPEC.md", () => {
+		for (const v of vectors.identity) {
+			const userKeys = keys[v.user] as KeyPair;
+			const signer = c.signingKeys(userKeys);
+
+			expect(hex(signer.publicKey)).toBe(v.signingPublicKey);
+			expect(hex(signer.privateKey)).toBe(v.signingPrivateKey);
+			expect(
+				hex(c.signIdentity({ userKeys, userId: v.userId }).signature),
+			).toBe(v.signature);
+			c.verifyIdentity({
+				userId: v.userId,
+				publicKey: userKeys.publicKey,
+				signingPublicKey: bytes(v.signingPublicKey),
+				signature: bytes(v.signature),
+			});
+			expect(
+				c.fingerprint({
+					publicKey: userKeys.publicKey,
+					signingPublicKey: signer.publicKey,
+				}),
+			).toBe(v.fingerprint);
+		}
+	});
+
+	test("the signed row list verifies", () => {
+		const [v] = vectors.signRows;
+		const rows = v.rows.map(
+			(r: { table: string; rowId: string; encrypted: string }) => ({
+				...r,
+				encrypted: bytes(r.encrypted),
+			}),
+		);
+
+		c.verifyRows({
+			groupId: v.groupId,
+			sequence: v.sequence,
+			rows,
+			signature: bytes(v.signature),
+			signerPublicKey: c.signingKeys(keys[v.signer] as KeyPair).publicKey,
+		});
+		expect(
+			hex(
+				c.signRows({
+					groupId: v.groupId,
+					sequence: v.sequence,
+					rows,
+					signer: c.signingKeys(keys[v.signer] as KeyPair),
+				}),
+			),
+		).toBe(v.signature);
 	});
 
 	test("both suites appear in every Sealed vector list", () => {
@@ -199,10 +301,9 @@ describe("vectors", () => {
 			vectors.sealForUser,
 			vectors.sealForLink,
 		]) {
-			expect(list.map((v: { kem: string }) => v.kem).sort()).toEqual([
-				"X-Wing",
-				"X25519",
-			]);
+			expect(
+				[...new Set(list.map((v: { kem: string }) => v.kem))].sort(),
+			).toEqual(["X-Wing", "X25519"]);
 		}
 	});
 
@@ -210,9 +311,10 @@ describe("vectors", () => {
 		const groupKey = vectors.sealGroupKey.find(
 			(v: { kem: string }) => v.kem === kem,
 		);
-		const sealed = vectors.sealForUser.find(
+		const sealedList = vectors.sealForUser.filter(
 			(v: { kem: string }) => v.kem === kem,
 		);
+		const sealed = sealedList.find((v: { signer?: string }) => !v.signer);
 		const linked = vectors.sealForLink.find(
 			(v: { kem: string }) => v.kem === kem,
 		);
@@ -224,19 +326,31 @@ describe("vectors", () => {
 				c.openGroupKey({
 					sealed: bytes(groupKey.sealed),
 					groupId: groupKey.groupId,
+					keyVersion: groupKey.keyVersion,
 					keyPair: keys[groupKey.recipient] as KeyPair,
+					signerPublicKey: c.signingKeys(keys[groupKey.signer] as KeyPair)
+						.publicKey,
 				}),
 			),
 		).toBe(groupKey.groupKey);
 		expect(
-			hex(
-				c.openSealed({
-					sealed: bytes(sealed.sealed),
-					context: sealed.context,
-					keyPair: keys[sealed.recipient] as KeyPair,
-				}),
-			),
-		).toBe(sealed.value);
+			sealedList.map((v: { signer?: string }) => Boolean(v.signer)),
+		).toEqual([false, true]);
+		for (const v of sealedList) {
+			expect(
+				hex(
+					c.openSealed({
+						sealed: bytes(v.sealed),
+						context: v.context,
+						keyPair: keys[v.recipient] as KeyPair,
+						...(v.signer && {
+							signerPublicKey: c.signingKeys(keys[v.signer] as KeyPair)
+								.publicKey,
+						}),
+					}),
+				),
+			).toBe(v.value);
+		}
 		expect(
 			c.openLink({
 				sealed: bytes(linked.sealed),
@@ -250,12 +364,12 @@ describe("vectors", () => {
 	test("the fixed X-Wing Sealed vector is exactly SPEC.md's bytes", () => {
 		const [v] = vectors.sealForUserFixed;
 		const sealed = bytes(v.sealed);
-		const header = text(frame(["2", "ezpriv/user", v.context]));
+		const header = text(frame(["2", "ezpriv/value", v.context]));
 
 		expect(v.publicKey).toBe(xwing.vectors[0].pk);
 		expect(hex(sealed.subarray(1, 1121))).toBe(xwing.vectors[0].ct);
 		expect(hex(sealed.subarray(1121, 1145))).toBe(v.nonce);
-		expect(sealed.length).toBe(1 + 1120 + 24 + header.length + 20 + 16);
+		expect(sealed.length).toBe(1 + 1120 + 24 + header.length + 32 + 16);
 		expect(
 			hex(
 				c.openSealed({
@@ -420,7 +534,9 @@ describe("settings", () => {
 			x.c.sealGroupKey({
 				groupKey: x.c.newGroupKey(),
 				groupId: "g",
+				keyVersion: 1,
 				publicKey: cUser.publicKey,
+				signer: x.c.signingKeys(xUser),
 			}),
 		).toThrow(/^ezpriv: suite not accepted$/);
 		expect(() =>
@@ -466,10 +582,12 @@ describe.each(["X-Wing", "X25519"] as const)("Sealed with %s", (kem) => {
 	) => s.c.openSealed({ sealed: bytesIn, context, keyPair });
 
 	test("starts with its suite byte and has the documented overhead", () => {
-		const header = text(frame([String(s.byte), "ezpriv/user", "notification"]));
+		const header = text(
+			frame([String(s.byte), "ezpriv/value", "notification"]),
+		);
 
 		expect(sealed[0]).toBe(s.byte);
-		expect(sealed.length).toBe(minLength + header.length + 5);
+		expect(sealed.length).toBe(minLength + header.length + 32);
 		expect(openUser(sealed)).toEqual(text("hello"));
 	});
 
@@ -503,11 +621,23 @@ describe.each(["X-Wing", "X25519"] as const)("Sealed with %s", (kem) => {
 
 	test("refuses another context, group, channel or recipient", () => {
 		const groupKey = s.c.newGroupKey();
+		const signer = s.c.signingKeys(user);
 		const sealedKey = s.c.sealGroupKey({
 			groupKey,
 			groupId: "g1",
+			keyVersion: 1,
 			publicKey: member.publicKey,
+			signer,
 		});
+		const openKey = (over: Partial<Parameters<typeof s.c.openGroupKey>[0]>) =>
+			s.c.openGroupKey({
+				sealed: sealedKey,
+				groupId: "g1",
+				keyVersion: 1,
+				keyPair: member,
+				signerPublicKey: signer.publicKey,
+				...over,
+			});
 		const linked = s.c.sealForLink({
 			userKeys: user,
 			channelId: "ch1",
@@ -516,15 +646,10 @@ describe.each(["X-Wing", "X25519"] as const)("Sealed with %s", (kem) => {
 			linkSecret: link.secret,
 		});
 
-		expect(
-			s.c.openGroupKey({ sealed: sealedKey, groupId: "g1", keyPair: member }),
-		).toEqual(groupKey);
-		expect(() =>
-			s.c.openGroupKey({ sealed: sealedKey, groupId: "g2", keyPair: member }),
-		).toThrow("wrong context");
-		expect(() =>
-			s.c.openGroupKey({ sealed: sealedKey, groupId: "g1", keyPair: user }),
-		).toThrow("cannot open");
+		expect(openKey({})).toEqual(groupKey);
+		expect(() => openKey({ groupId: "g2" })).toThrow("wrong context");
+		expect(() => openKey({ keyVersion: 2 })).toThrow("wrong context");
+		expect(() => openKey({ keyPair: user })).toThrow("cannot open");
 		expect(() => openUser(sealed, "movement")).toThrow(
 			/^ezpriv: wrong context$/,
 		);
@@ -760,7 +885,13 @@ describe("invalid public keys", () => {
 		const link = c2.newLinkRequest();
 
 		expect(() =>
-			c2.sealGroupKey({ groupKey: c2.newGroupKey(), groupId: "g1", publicKey }),
+			c2.sealGroupKey({
+				groupKey: c2.newGroupKey(),
+				groupId: "g1",
+				keyVersion: 1,
+				publicKey,
+				signer: c2.signingKeys(c2.createUserKeys()),
+			}),
 		).toThrow(/^ezpriv: invalid public key$/);
 		expect(() =>
 			c2.sealForUser({ value: text("x"), context: "n", publicKey }),
@@ -809,44 +940,122 @@ describe("libsodium errors never leak", () => {
 });
 
 describe("Encrypted", () => {
-	test("rows refuse another table, row, version or a changed byte", () => {
+	test("rows refuse another table, row, key version, key or a changed byte", () => {
 		const groupKey = c.newGroupKey();
 		const encrypted = c.encryptRow({
 			value: text("hi"),
 			groupKey,
+			keyVersion: 1,
 			table: "expense",
 			rowId: "1",
 		});
-		const row = { groupKey, table: "expense", rowId: "1" };
+		const row = { groupKey, keyVersion: 1, table: "expense", rowId: "1" };
 
 		expect(c.decryptRow({ ...row, encrypted })).toEqual(text("hi"));
-		expect(() =>
-			c.decryptRow({ ...row, encrypted, table: "settlement" }),
-		).toThrow("cannot decrypt");
-		expect(() => c.decryptRow({ ...row, encrypted, rowId: "2" })).toThrow(
-			"cannot decrypt",
-		);
-		for (const index of [1, 24, 25, -1]) {
+		expect(encrypted.length).toBe(1 + 24 + 32 + 32 + 16);
+		for (const over of [
+			{ table: "settlement" },
+			{ rowId: "2" },
+			{ keyVersion: 2 },
+			{ groupKey: c.newGroupKey() },
+		]) {
+			expect(() => c.decryptRow({ ...row, encrypted, ...over })).toThrow(
+				/^ezpriv: cannot decrypt$/,
+			);
+		}
+		// nonce, commitment, ciphertext, tag
+		for (const index of [1, 24, 25, 56, 57, -17, -1]) {
 			expect(() =>
 				c.decryptRow({ ...row, encrypted: flip(encrypted, index) }),
-			).toThrow("cannot decrypt");
+			).toThrow(/^ezpriv: cannot decrypt$/);
 		}
-		for (const byte of [0, 2, 0xff]) {
+		for (const byte of [0, 1, 3, 0xff]) {
 			const changed = encrypted.slice();
 			changed[0] = byte;
 			expect(() => c.decryptRow({ ...row, encrypted: changed })).toThrow(
-				"unsupported version",
+				/^ezpriv: unsupported version$/,
 			);
 		}
 		expect(() =>
-			c.decryptRow({ ...row, encrypted: encrypted.slice(0, 40) }),
-		).toThrow("too short");
+			c.decryptRow({ ...row, encrypted: encrypted.slice(0, -1) }),
+		).toThrow(/^ezpriv: ciphertext too short$/);
 		expect(() =>
 			c.decryptRow({ ...row, encrypted: new Uint8Array(0) }),
-		).toThrow("unsupported version");
+		).toThrow(/^ezpriv: unsupported version$/);
 		expect(() =>
 			c.decryptRow({ ...row, encrypted, groupKey: groupKey.subarray(1) }),
-		).toThrow("key must be 32 bytes");
+		).toThrow(/^ezpriv: key must be 32 bytes$/);
+		for (const keyVersion of [-1, 1.5, Number.NaN]) {
+			expect(() => c.decryptRow({ ...row, encrypted, keyVersion })).toThrow(
+				/^ezpriv: keyVersion must be a non-negative integer$/,
+			);
+		}
+		expect(() => c.decryptOldRow({ ...row, encrypted })).toThrow(
+			/^ezpriv: unsupported version$/,
+		);
+	});
+
+	test("a row opens under the key it was committed to, even if its tag would verify under another", () => {
+		const groupKey = c.newGroupKey();
+		const other = c.newGroupKey();
+		const fields = { keyVersion: 1, table: "t", rowId: "r" };
+		const encrypted = c.encryptRow({ value: text("x"), groupKey, ...fields });
+		// Swapping the commitment for the other key's is all an attacker could do; the tag then fails.
+		const forged = encrypted.slice();
+		const nonce = forged.subarray(1, 25);
+		forged.set(
+			sodium.crypto_generichash(
+				32,
+				new Uint8Array([
+					...nonce,
+					...text(frame(["2", "ezpriv/row", "t", "r", "1"])),
+				]),
+				other,
+			),
+			25,
+		);
+
+		expect(() =>
+			c.decryptRow({ encrypted: forged, groupKey: other, ...fields }),
+		).toThrow(/^ezpriv: cannot decrypt$/);
+		expect(() =>
+			c.decryptRow({ encrypted: forged, groupKey, ...fields }),
+		).toThrow(/^ezpriv: cannot decrypt$/);
+	});
+
+	test("rows are padded: lengths leak only their bucket", () => {
+		const groupKey = c.newGroupKey();
+		const length = (n: number) =>
+			c.encryptRow({
+				value: new Uint8Array(n),
+				groupKey,
+				keyVersion: 0,
+				table: "t",
+				rowId: "r",
+			}).length;
+
+		expect(new Set([0, 1, 15, 31].map(length)).size).toBe(1);
+		expect(length(32)).toBeGreaterThan(length(31));
+		expect(length(1000)).toBe(length(1020));
+		for (const n of [0, 31, 32, 100, 5000]) {
+			const value = sodium.randombytes_buf(n);
+			const encrypted = c.encryptRow({
+				value,
+				groupKey,
+				keyVersion: 0,
+				table: "t",
+				rowId: "r",
+			});
+			expect(
+				c.decryptRow({
+					encrypted,
+					groupKey,
+					keyVersion: 0,
+					table: "t",
+					rowId: "r",
+				}),
+			).toEqual(value);
+		}
 	});
 
 	test("wraps refuse another user or kind", () => {
@@ -995,5 +1204,348 @@ describe("unlock keys", () => {
 
 	test("libsodium's Argon2id id matches the hard-coded one", () => {
 		expect(sodium.crypto_pwhash_ALG_ARGON2ID13).toBe(2);
+	});
+});
+
+describe("signatures", () => {
+	let ana: KeyPair;
+	let ben: KeyPair;
+	let anaSigner: KeyPair;
+	let benSigner: KeyPair;
+
+	beforeAll(() => {
+		ana = c.createUserKeys();
+		ben = c.createUserKeys();
+		anaSigner = c.signingKeys(ana);
+		benSigner = c.signingKeys(ben);
+	});
+
+	test("signing keys come from key_A: the same every time, different per user", () => {
+		expect(c.signingKeys(ana)).toEqual(anaSigner);
+		expect(anaSigner.publicKey.length).toBe(32);
+		expect(anaSigner.privateKey.length).toBe(64);
+		expect(hex(benSigner.publicKey)).not.toBe(hex(anaSigner.publicKey));
+		expect(() =>
+			c.signingKeys({ ...ana, privateKey: new Uint8Array(31) }),
+		).toThrow(/^ezpriv: privateKey must be 32 bytes$/);
+	});
+
+	test("an identity refuses another user, key, signing key or a changed signature", () => {
+		const { signingPublicKey, signature } = c.signIdentity({
+			userKeys: ana,
+			userId: "ana",
+		});
+		const identity = {
+			userId: "ana",
+			publicKey: ana.publicKey,
+			signingPublicKey,
+			signature,
+		};
+
+		c.verifyIdentity(identity);
+		for (const over of [
+			{ userId: "ben" },
+			{ publicKey: ben.publicKey },
+			{ signingPublicKey: benSigner.publicKey },
+			{ signature: flip(signature, 0) },
+			{ signature: flip(signature, -1) },
+			{ signature: signature.subarray(1) },
+		]) {
+			expect(() => c.verifyIdentity({ ...identity, ...over })).toThrow(
+				/^ezpriv: bad signature$/,
+			);
+		}
+		expect(() =>
+			c.verifyIdentity({
+				...identity,
+				signingPublicKey: signingPublicKey.subarray(1),
+			}),
+		).toThrow(/^ezpriv: signerPublicKey must be 32 bytes$/);
+	});
+
+	test("a fingerprint is 30 digits and changes with either key", () => {
+		const of = (publicKey: Uint8Array, signingPublicKey: Uint8Array) =>
+			c.fingerprint({ publicKey, signingPublicKey });
+		const mine = of(ana.publicKey, anaSigner.publicKey);
+
+		expect(mine).toMatch(/^\d{5}( \d{5}){5}$/);
+		expect(of(ana.publicKey, anaSigner.publicKey)).toBe(mine);
+		expect(of(ben.publicKey, anaSigner.publicKey)).not.toBe(mine);
+		expect(of(ana.publicKey, benSigner.publicKey)).not.toBe(mine);
+	});
+
+	test("a group key opens only when the expected member signed it", () => {
+		const groupKey = c.newGroupKey();
+		const sealed = c.sealGroupKey({
+			groupKey,
+			groupId: "g",
+			keyVersion: 3,
+			publicKey: ben.publicKey,
+			signer: anaSigner,
+		});
+		const open = (signerPublicKey: Uint8Array) =>
+			c.openGroupKey({
+				sealed,
+				groupId: "g",
+				keyVersion: 3,
+				keyPair: ben,
+				signerPublicKey,
+			});
+
+		expect(open(anaSigner.publicKey)).toEqual(groupKey);
+		expect(() => open(benSigner.publicKey)).toThrow(/^ezpriv: bad signature$/);
+		expect(() =>
+			c.openOldGroupKey({ sealed, groupId: "g", keyPair: ben }),
+		).toThrow(/^ezpriv: wrong context$/);
+		expect(() =>
+			c.sealGroupKey({
+				groupKey,
+				groupId: "g",
+				keyVersion: 3,
+				publicKey: ben.publicKey,
+				signer: ana,
+			}),
+		).toThrow(/^ezpriv: signer privateKey must be 64 bytes$/);
+	});
+
+	test("a group key a server sealed is refused: unsigned, or signed by a non-member", () => {
+		const groupKey = c.newGroupKey();
+		const server = c.createUserKeys();
+		const unsigned = createCrypto(sodium, { kem: "X25519" });
+		const classicBen = unsigned.createUserKeys();
+		// What format 2's sealGroupKey wrote: anyone with Ben's public key can make it.
+		const old = new Uint8Array([
+			1,
+			...sodium.crypto_box_seal(
+				new Uint8Array([
+					...text(frame(["1", "ezpriv/group-key", "g"])),
+					...groupKey,
+				]),
+				classicBen.publicKey,
+			),
+		]);
+		const byServer = c.sealGroupKey({
+			groupKey,
+			groupId: "g",
+			keyVersion: 1,
+			publicKey: ben.publicKey,
+			signer: c.signingKeys(server),
+		});
+
+		expect(() =>
+			unsigned.openGroupKey({
+				sealed: old,
+				groupId: "g",
+				keyVersion: 1,
+				keyPair: classicBen,
+				signerPublicKey: anaSigner.publicKey,
+			}),
+		).toThrow(/^ezpriv: wrong context$/);
+		expect(() =>
+			c.openGroupKey({
+				sealed: byServer,
+				groupId: "g",
+				keyVersion: 1,
+				keyPair: ben,
+				signerPublicKey: anaSigner.publicKey,
+			}),
+		).toThrow(/^ezpriv: bad signature$/);
+	});
+
+	test("a signed value opens with its signer, and signed and unsigned can't pass for each other", () => {
+		const value = text("Ana paid you $12.990");
+		const signedValue = c.sealForUser({
+			value,
+			context: "movement",
+			publicKey: ben.publicKey,
+			signer: anaSigner,
+		});
+		const unsigned = c.sealForUser({
+			value,
+			context: "movement",
+			publicKey: ben.publicKey,
+		});
+		const open = (sealed: Uint8Array, signerPublicKey?: Uint8Array) =>
+			c.openSealed({
+				sealed,
+				context: "movement",
+				keyPair: ben,
+				...(signerPublicKey && { signerPublicKey }),
+			});
+
+		expect(open(signedValue, anaSigner.publicKey)).toEqual(value);
+		expect(open(unsigned)).toEqual(value);
+		expect(() => open(signedValue, benSigner.publicKey)).toThrow(
+			/^ezpriv: bad signature$/,
+		);
+		expect(() => open(unsigned, anaSigner.publicKey)).toThrow(
+			/^ezpriv: not signed$/,
+		);
+		expect(() => open(signedValue)).toThrow(
+			/^ezpriv: signed, pass signerPublicKey$/,
+		);
+		expect(() =>
+			c.openSealed({
+				sealed: signedValue,
+				context: "notification",
+				keyPair: ben,
+				signerPublicKey: anaSigner.publicKey,
+			}),
+		).toThrow(/^ezpriv: wrong context$/);
+	});
+
+	test("a value with broken padding is refused", () => {
+		const user = createCrypto(sodium, { kem: "X25519" }).createUserKeys();
+		const classic = createCrypto(sodium, { kem: "X25519" });
+		const header = text(frame(["1", "ezpriv/value", "n"]));
+		for (const padded of [
+			new Uint8Array(32),
+			new Uint8Array([1, 2, 3, 0x81, 0]),
+		]) {
+			const sealed = new Uint8Array([
+				1,
+				...sodium.crypto_box_seal(
+					new Uint8Array([...header, ...padded]),
+					user.publicKey,
+				),
+			]);
+			expect(() =>
+				classic.openSealed({ sealed, context: "n", keyPair: user }),
+			).toThrow(/^ezpriv: bad padding$/);
+		}
+	});
+
+	test("a signed row list catches a hidden, added, swapped or reordered-in-time row", () => {
+		const groupKey = c.newGroupKey();
+		const make = (rowId: string, value = "x") => ({
+			table: "expense",
+			rowId,
+			encrypted: c.encryptRow({
+				value: text(value),
+				groupKey,
+				keyVersion: 1,
+				table: "expense",
+				rowId,
+			}),
+		});
+		const rows = [make("1"), make("2"), make("3")];
+		const signature = c.signRows({
+			groupId: "g",
+			sequence: 5,
+			rows,
+			signer: anaSigner,
+		});
+		const check = (over: Partial<Parameters<typeof c.verifyRows>[0]>) =>
+			c.verifyRows({
+				groupId: "g",
+				sequence: 5,
+				rows,
+				signature,
+				signerPublicKey: anaSigner.publicKey,
+				...over,
+			});
+
+		check({});
+		check({ rows: [...rows].reverse() });
+		for (const over of [
+			{ rows: rows.slice(1) },
+			{ rows: [...rows, make("4")] },
+			{ rows: [rows[0], rows[1], make("3", "changed")] as typeof rows },
+			{ sequence: 4 },
+			{ groupId: "h" },
+			{ signerPublicKey: benSigner.publicKey },
+		]) {
+			expect(() => check(over)).toThrow(/^ezpriv: bad signature$/);
+		}
+		expect(() =>
+			c.signRows({
+				groupId: "g",
+				sequence: 6,
+				rows: [...rows, make("1")],
+				signer: anaSigner,
+			}),
+		).toThrow(/^ezpriv: duplicate row$/);
+		expect(() => check({ sequence: -1 })).toThrow(
+			/^ezpriv: sequence must be a non-negative integer$/,
+		);
+	});
+
+	test("a failing or throwing verify call is a bad signature", () => {
+		const throwing = createCrypto({
+			...sodium,
+			crypto_sign_verify_detached: () => {
+				throw new Error("libsodium internal");
+			},
+		});
+		const { signingPublicKey, signature } = c.signIdentity({
+			userKeys: ana,
+			userId: "ana",
+		});
+
+		expect(() =>
+			throwing.verifyIdentity({
+				userId: "ana",
+				publicKey: ana.publicKey,
+				signingPublicKey,
+				signature,
+			}),
+		).toThrow(/^ezpriv: bad signature$/);
+	});
+});
+
+describe("rotateUserKeys", () => {
+	test("makes new keys, wraps them for each way to unlock and re-seals every group key", () => {
+		const old = c.createUserKeys();
+		const keyP = c.newGroupKey();
+		const keyR = c.newGroupKey();
+		const groups = [
+			{ groupId: "g1", keyVersion: 1, groupKey: c.newGroupKey() },
+			{ groupId: "g2", keyVersion: 4, groupKey: c.newGroupKey() },
+		];
+		const r = c.rotateUserKeys({
+			userId: "ana",
+			wrappingKeys: [
+				{ kind: "password", wrappingKey: keyP },
+				{ kind: "recovery", wrappingKey: keyR },
+			],
+			groupKeys: groups,
+		});
+
+		expect(hex(r.userKeys.privateKey)).not.toBe(hex(old.privateKey));
+		expect(r.identity.publicKey).toEqual(r.userKeys.publicKey);
+		c.verifyIdentity({ userId: "ana", ...r.identity });
+		for (const [w, wrappingKey] of [
+			[r.wraps[0], keyP],
+			[r.wraps[1], keyR],
+		] as const) {
+			expect(
+				c.unwrapKey({
+					wrapped: w?.wrapped ?? new Uint8Array(),
+					wrappingKey,
+					userId: "ana",
+					kind: w?.kind ?? "",
+				}),
+			).toEqual(r.userKeys.privateKey);
+		}
+		for (const [i, g] of r.groupKeys.entries()) {
+			expect(
+				c.openGroupKey({
+					sealed: g.sealed,
+					groupId: g.groupId,
+					keyVersion: g.keyVersion,
+					keyPair: r.userKeys,
+					signerPublicKey: r.identity.signingPublicKey,
+				}),
+			).toEqual(groups[i]?.groupKey);
+			expect(() =>
+				c.openGroupKey({
+					sealed: g.sealed,
+					groupId: g.groupId,
+					keyVersion: g.keyVersion,
+					keyPair: old,
+					signerPublicKey: r.identity.signingPublicKey,
+				}),
+			).toThrow(/^ezpriv: cannot open$/);
+		}
 	});
 });

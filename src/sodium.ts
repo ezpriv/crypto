@@ -3,7 +3,7 @@
  * `libsodium-wrappers-sumo` (browsers, service workers, Node) and `react-native-libsodium`
  * (iOS and Android) both satisfy it, so the caller passes whichever its runtime has.
  * Associated data is a string because `react-native-libsodium` accepts nothing else on native.
- * The `crypto_kem_xwing_*` calls need libsodium 1.0.22.
+ * The `crypto_kem_xwing_*` calls need libsodium 1.0.22. `crypto_sign_*` is Ed25519.
  */
 export interface Sodium {
 	crypto_box_keypair(): { publicKey: Uint8Array; privateKey: Uint8Array };
@@ -56,5 +56,15 @@ export interface Sodium {
 		message: Uint8Array,
 		key: Uint8Array,
 	): Uint8Array;
+	crypto_sign_seed_keypair(seed: Uint8Array): {
+		publicKey: Uint8Array;
+		privateKey: Uint8Array;
+	};
+	crypto_sign_detached(message: Uint8Array, privateKey: Uint8Array): Uint8Array;
+	crypto_sign_verify_detached(
+		signature: Uint8Array,
+		message: Uint8Array,
+		publicKey: Uint8Array,
+	): boolean;
 	randombytes_buf(length: number): Uint8Array;
 }

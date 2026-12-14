@@ -144,11 +144,63 @@ export function runChecks(i: Inputs): { checks: Check[]; crossFile: Json } {
 		const row = both.decryptRow({
 			encrypted: bytes(r.encrypted),
 			groupKey: bytes(r.groupKey),
+			keyVersion: r.keyVersion,
 			table: r.table,
 			rowId: r.rowId,
 		});
 		eq(hex(row), r.value, "row");
 	});
+	check(
+		spec,
+		"Ed25519: signing keys, identities, fingerprints, row list",
+		() => {
+			for (const v of vectors.identity) {
+				const userKeys = keys[v.user]!;
+				const signed = both.signIdentity({ userKeys, userId: v.userId });
+				eq(hex(signed.signingPublicKey), v.signingPublicKey, "signing key");
+				eq(hex(signed.signature), v.signature, "identity signature");
+				eq(
+					both.fingerprint({
+						publicKey: userKeys.publicKey,
+						signingPublicKey: signed.signingPublicKey,
+					}),
+					v.fingerprint,
+					"fingerprint",
+				);
+			}
+			const [r] = vectors.signRows;
+			const rows = r.rows.map(
+				(x: { table: string; rowId: string; encrypted: string }) => ({
+					...x,
+					encrypted: bytes(x.encrypted),
+				}),
+			);
+			const signer = both.signingKeys(keys[r.signer]!);
+			eq(
+				hex(
+					both.signRows({
+						groupId: r.groupId,
+						sequence: r.sequence,
+						rows,
+						signer,
+					}),
+				),
+				r.signature,
+				"row list signature",
+			);
+			refuses(
+				() =>
+					both.verifyRows({
+						groupId: r.groupId,
+						sequence: r.sequence,
+						rows: rows.slice(1),
+						signature: bytes(r.signature),
+						signerPublicKey: signer.publicKey,
+					}),
+				"ezpriv: bad signature",
+			);
+		},
+	);
 	for (const kem of ["X25519", "X-Wing"]) {
 		check(spec, `Sealed ${kem}: group key, user value, link`, () => {
 			const g = of(vectors.sealGroupKey, kem);
@@ -157,15 +209,25 @@ export function runChecks(i: Inputs): { checks: Check[]; crossFile: Json } {
 			const groupKey = both.openGroupKey({
 				sealed: bytes(g.sealed),
 				groupId: g.groupId,
+				keyVersion: g.keyVersion,
 				keyPair: keys[g.recipient]!,
+				signerPublicKey: both.signingKeys(keys[g.signer]!).publicKey,
 			});
 			eq(hex(groupKey), g.groupKey, "group key");
-			const value = both.openSealed({
-				sealed: bytes(s.sealed),
-				context: s.context,
-				keyPair: keys[s.recipient]!,
-			});
-			eq(hex(value), s.value, "value");
+			for (const v of vectors.sealForUser.filter(
+				(x: { kem: string }) => x.kem === kem,
+			)) {
+				const value = both.openSealed({
+					sealed: bytes(v.sealed),
+					context: v.context,
+					keyPair: keys[v.recipient]!,
+					...(v.signer && {
+						signerPublicKey: both.signingKeys(keys[v.signer]!).publicKey,
+					}),
+				});
+				eq(hex(value), v.value, v.signer ? "signed value" : "value");
+			}
+			eq(s.signer, undefined, "first value unsigned");
 			const linked = both.openLink({
 				sealed: bytes(l.sealed),
 				channelId: l.channelId,
@@ -247,49 +309,99 @@ export function runChecks(i: Inputs): { checks: Check[]; crossFile: Json } {
 	);
 	check(
 		uses,
-		"06 group rows: seal the group key to a member, encrypt a row",
+		"06 group rows: seal a signed group key to a member, encrypt a row",
 		() => {
+			const owner = xwingOnly.createUserKeys();
+			const signer = xwingOnly.signingKeys(owner);
 			const member = xwingOnly.createUserKeys();
 			const groupKey = xwingOnly.newGroupKey();
 			const sealed = xwingOnly.sealGroupKey({
 				groupKey,
 				groupId: "g1",
+				keyVersion: 1,
 				publicKey: member.publicKey,
+				signer,
 			});
 			const opened = xwingOnly.openGroupKey({
 				sealed,
 				groupId: "g1",
+				keyVersion: 1,
 				keyPair: member,
+				signerPublicKey: signer.publicKey,
 			});
+			refuses(
+				() =>
+					xwingOnly.openGroupKey({
+						sealed,
+						groupId: "g1",
+						keyVersion: 1,
+						keyPair: member,
+						signerPublicKey: xwingOnly.signingKeys(member).publicKey,
+					}),
+				"ezpriv: bad signature",
+			);
 			const value = text('{"name":"Pizza"}');
-			const encrypted = xwingOnly.encryptRow({
-				value,
-				groupKey: opened,
-				table: "expense",
-				rowId: "r1",
-			});
-			const row = xwingOnly.decryptRow({
-				encrypted,
-				groupKey,
-				table: "expense",
-				rowId: "r1",
-			});
-			eq(hex(row), hex(value), "row");
+			const row = { groupKey: opened, keyVersion: 1, table: "expense" };
+			const encrypted = xwingOnly.encryptRow({ value, ...row, rowId: "r1" });
+			eq(
+				hex(xwingOnly.decryptRow({ encrypted, ...row, rowId: "r1" })),
+				hex(value),
+				"row",
+			);
+			refuses(
+				() => xwingOnly.decryptRow({ encrypted, ...row, rowId: "r2" }),
+				"ezpriv: cannot decrypt",
+			);
 			refuses(
 				() =>
 					xwingOnly.decryptRow({
 						encrypted,
-						groupKey,
-						table: "expense",
-						rowId: "r2",
+						...row,
+						rowId: "r1",
+						keyVersion: 2,
 					}),
 				"ezpriv: cannot decrypt",
 			);
 		},
 	);
+	check(uses, "rotate user keys: new wraps, group keys re-sealed", () => {
+		const keyP = xwingOnly.newGroupKey();
+		const groupKey = xwingOnly.newGroupKey();
+		const r = xwingOnly.rotateUserKeys({
+			userId: "u1",
+			wrappingKeys: [{ kind: "password", wrappingKey: keyP }],
+			groupKeys: [{ groupId: "g1", keyVersion: 2, groupKey }],
+		});
+		xwingOnly.verifyIdentity({ userId: "u1", ...r.identity });
+		eq(
+			hex(
+				xwingOnly.unwrapKey({
+					wrapped: r.wraps[0]!.wrapped,
+					wrappingKey: keyP,
+					userId: "u1",
+					kind: "password",
+				}),
+			),
+			hex(r.userKeys.privateKey),
+			"wrap",
+		);
+		eq(
+			hex(
+				xwingOnly.openGroupKey({
+					sealed: r.groupKeys[0]!.sealed,
+					groupId: "g1",
+					keyVersion: 2,
+					keyPair: r.userKeys,
+					signerPublicKey: r.identity.signingPublicKey,
+				}),
+			),
+			hex(groupKey),
+			"group key",
+		);
+	});
 	check(
 		uses,
-		"10 push notification: seal, open, refuse another context",
+		"10 push notification: seal, open, refuse another context or signer",
 		() => {
 			const user = xwingOnly.createUserKeys();
 			const value = text(
@@ -316,6 +428,35 @@ export function runChecks(i: Inputs): { checks: Check[]; crossFile: Json } {
 				() =>
 					xwingOnly.openSealed({ sealed, context: "movement", keyPair: user }),
 				"ezpriv: wrong context",
+			);
+			const sender = xwingOnly.signingKeys(xwingOnly.createUserKeys());
+			const signedPush = xwingOnly.sealForUser({
+				value,
+				context: "notification",
+				publicKey: user.publicKey,
+				signer: sender,
+			});
+			eq(
+				hex(
+					xwingOnly.openSealed({
+						sealed: signedPush,
+						context: "notification",
+						keyPair: user,
+						signerPublicKey: sender.publicKey,
+					}),
+				),
+				hex(value),
+				"signed value",
+			);
+			refuses(
+				() =>
+					xwingOnly.openSealed({
+						sealed,
+						context: "notification",
+						keyPair: user,
+						signerPublicKey: sender.publicKey,
+					}),
+				"ezpriv: not signed",
 			);
 		},
 	);

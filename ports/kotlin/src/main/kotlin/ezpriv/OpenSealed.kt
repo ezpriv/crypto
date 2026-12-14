@@ -11,6 +11,7 @@ internal const val XWING_PUBLIC_KEY_BYTES = 1216
 internal const val XWING_CIPHERTEXT_BYTES = 1120
 internal const val NONCE_BYTES = 24
 internal const val TAG_BYTES = 16
+internal const val SIGNATURE_BYTES = 64
 
 /** The libsodium 1.0.22 calls this port makes, bound through JNA. */
 internal interface Sodium : Library {
@@ -21,6 +22,7 @@ internal interface Sodium : Library {
         m: ByteArray, mlen: LongArray?, nsec: ByteArray?, c: ByteArray, clen: Long,
         ad: ByteArray?, adlen: Long, npub: ByteArray, k: ByteArray,
     ): Int
+    fun crypto_sign_verify_detached(sig: ByteArray, m: ByteArray, mlen: Long, pk: ByteArray): Int
 }
 
 internal val sodium: Sodium by lazy {
@@ -33,9 +35,16 @@ fun frame(fields: List<String>): String =
 
 /**
  * Opens what `sealForUser` made, suite 0x01 (X25519) or 0x02 (X-Wing), for an Android
- * FirebaseMessagingService. See SPEC.md, "Suites" and "Ciphertexts".
+ * FirebaseMessagingService. With `signerPublicKey` the value must be signed by it; without, it
+ * must be unsigned. See SPEC.md, "Ciphertexts".
  */
-fun openSealed(sealed: ByteArray, context: String, publicKey: ByteArray, privateKey: ByteArray): ByteArray {
+fun openSealed(
+    sealed: ByteArray,
+    context: String,
+    publicKey: ByteArray,
+    privateKey: ByteArray,
+    signerPublicKey: ByteArray? = null,
+): ByteArray {
     // libsodium's C functions read keys without checking their length.
     if (privateKey.size != KEY_BYTES) throw EzprivException("privateKey must be 32 bytes")
     val suite = sealed.firstOrNull()?.toInt()
@@ -64,9 +73,33 @@ fun openSealed(sealed: ByteArray, context: String, publicKey: ByteArray, private
             if (ok != 0) throw EzprivException("cannot open")
         }
     }
-    val header = frame(listOf(suite.toString(), "ezpriv/user", context)).toByteArray(Charsets.UTF_8)
-    if (opened.size < header.size || !opened.copyOfRange(0, header.size).contentEquals(header)) {
-        throw EzprivException("wrong context")
+    val plain = strip(opened, frame(listOf(suite.toString(), "ezpriv/value", context)))
+    val signed = strip(opened, frame(listOf(suite.toString(), "ezpriv/signed-value", context)))
+    if (signerPublicKey == null) {
+        if (plain != null) return unpad(plain)
+        throw EzprivException(if (signed == null) "wrong context" else "signed, pass signerPublicKey")
     }
-    return opened.copyOfRange(header.size, opened.size)
+    if (signed == null) throw EzprivException(if (plain == null) "wrong context" else "not signed")
+    if (signerPublicKey.size != KEY_BYTES) throw EzprivException("signerPublicKey must be 32 bytes")
+    if (signed.size < SIGNATURE_BYTES) throw EzprivException("ciphertext too short")
+    val value = unpad(signed.copyOfRange(SIGNATURE_BYTES, signed.size))
+    val message = frame(listOf("ezpriv/sig", "ezpriv/signed-value", context)).toByteArray(Charsets.UTF_8) + publicKey + value
+    if (sodium.crypto_sign_verify_detached(signed.copyOfRange(0, SIGNATURE_BYTES), message, message.size.toLong(), signerPublicKey) != 0) {
+        throw EzprivException("bad signature")
+    }
+    return value
+}
+
+/** The bytes after `header`, or null when `opened` starts with something else. */
+internal fun strip(opened: ByteArray, header: String): ByteArray? {
+    val bytes = header.toByteArray(Charsets.UTF_8)
+    if (opened.size < bytes.size || !opened.copyOfRange(0, bytes.size).contentEquals(bytes)) return null
+    return opened.copyOfRange(bytes.size, opened.size)
+}
+
+/** Drops the trailing zeros and the 0x80 before them. See SPEC.md, "Padding". */
+internal fun unpad(padded: ByteArray): ByteArray {
+    val end = padded.indexOfLast { it != 0.toByte() }
+    if (end < 0 || padded[end] != 0x80.toByte()) throw EzprivException("bad padding")
+    return padded.copyOfRange(0, end)
 }
