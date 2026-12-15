@@ -1717,10 +1717,7 @@ describe("devices", () => {
 			},
 		};
 	};
-	const groupKeys = [
-		{ groupId: "trip", keyVersion: 3, groupKey: d.newGroupKey() },
-		{ groupId: "home", keyVersion: 1, groupKey: d.newGroupKey() },
-	];
+	let groupKeys: GroupKey[];
 	/** Steps 1 to 2 of the QR flow: the computer's request, and what the phone sends back. */
 	const link = (ana: Phone, groups: string[] | "all" = ["trip", "home"]) => {
 		const request = d.newLinkRequest();
@@ -1755,6 +1752,10 @@ describe("devices", () => {
 	let mallory: Phone;
 
 	beforeAll(() => {
+		groupKeys = [
+			{ groupId: "trip", keyVersion: 3, groupKey: d.newGroupKey() },
+			{ groupId: "home", keyVersion: 1, groupKey: d.newGroupKey() },
+		];
 		ana = user("ana");
 		mallory = user("mallory");
 	});
@@ -1908,6 +1909,55 @@ describe("devices", () => {
 		expect(
 			d.checkDevice({ devices: [all], deviceId: "laptop", groupId: "new" }),
 		).toBe(all);
+	});
+
+	test("a box made for another entry, even of the same device, is refused", () => {
+		const { request, sent } = link(ana, "all");
+		const again = d.linkDevice({
+			userKeys: ana.keys,
+			userId: "ana",
+			deviceId: "laptop",
+			groups: ["trip"],
+			createdAt: sent.device.createdAt,
+			groupKeys: [groupKeys[0] as GroupKey],
+			channelId: "ch-1",
+			linkPublicKey: request.publicKey,
+			linkSecret: request.secret,
+		});
+
+		expect(() =>
+			d.openDeviceLink({
+				...sent,
+				box: again.box,
+				channelId: "ch-1",
+				userId: "ana",
+				linkKeys: request,
+				identity: ana.identity,
+			}),
+		).toThrow(/^ezpriv: device link doesn't match$/);
+	});
+
+	test("a negative createdAt or lastSequence is refused", () => {
+		const { sent } = link(ana);
+		const list = { userId: "ana", sequence: 1, devices: [sent.device] };
+		const signature = d.signDeviceList({
+			...list,
+			signer: d.signingKeys(ana.keys),
+		});
+
+		expect(() =>
+			d.signDevice({
+				device: { ...sent.device, createdAt: -1 },
+				signer: d.signingKeys(ana.keys),
+			}),
+		).toThrow(/^ezpriv: createdAt must be a non-negative integer$/);
+		expect(() =>
+			d.verifyDeviceList({
+				list: { ...list, signature },
+				identity: ana.identity,
+				lastSequence: -1,
+			}),
+		).toThrow(/^ezpriv: lastSequence must be a non-negative integer$/);
 	});
 
 	test("a box replayed to another channel or user is refused", () => {
