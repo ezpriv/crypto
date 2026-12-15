@@ -7,7 +7,7 @@ End-to-end encryption for apps, built only on [libsodium](https://doc.libsodium.
 - encrypted rows, padded, bound to their table, id and key version, and a signed list of them so a hidden row shows;
 - values the server or another user seals to a user (incoming data, push notifications), optionally signed, that only the user can open;
 - moving a user to a new key pair after a password or recovery words leak (`rotateUserKeys`);
-- linking a new browser from a phone by QR code.
+- devices: a browser keeps its own key pair and only the group keys the user picked on the phone, listed in a signed device list so a removal can't be hidden, and linked from the phone by QR code without sending `key_A`.
 
 It writes no cryptography of its own: every primitive is libsodium's, and this package only fixes how they are combined. The byte format is in [SPEC.md](SPEC.md).
 
@@ -60,6 +60,35 @@ const opened = ez.openGroupKey({ sealed: forMember, groupId, keyVersion: 1, keyP
 const sealed = ez.sealForUser({ value: bytes, context: "notification", publicKey: user.publicKey });
 ```
 
+### Devices
+
+A browser never holds `key_A`. It makes its own key pair (`newDeviceKeys`, or `newLinkRequest` when the phone links it by QR code), and the user's signing key vouches for it in a device entry and a signed device list:
+
+```ts
+// Computer: its device key pair (kept) and a one-time secret, both in the QR code.
+const request = ez.newLinkRequest();
+
+// Phone, after the user confirms and ticks groups: key_A stays here.
+const sent = ez.linkDevice({ userKeys: user, userId, deviceId, groups: ["trip"], createdAt: Date.now(),
+  groupKeys: [{ groupId: "trip", keyVersion: 1, groupKey }], channelId,
+  linkPublicKey: request.publicKey, linkSecret: request.secret });
+const list = { userId, sequence: 1, devices: [sent.device] };
+const listSignature = ez.signDeviceList({ ...list, signer });
+
+// Computer: checks the box, the secret, the identity, the entry and every group key, then saves.
+const { groupKeys } = ez.openDeviceLink({ ...sent, channelId, userId, linkKeys: request, identity });
+
+// Any member, before sealing a group key to one of the user's devices.
+ez.verifyDeviceList({ list: { ...list, signature: listSignature }, identity, lastSequence });
+const device = ez.checkDevice({ devices: list.devices, deviceId, groupId: "trip" });
+ez.sealGroupKey({ groupKey, groupId: "trip", keyVersion: 1, publicKey: device.devicePublicKey, signer });
+```
+
+- **Removing a device** is a new list without it and a higher `sequence`; `verifyDeviceList` refuses a lower one than the reader has seen (`old device list`) and `checkDevice` a device that isn't in the list (`device removed`). Then each group the device had gets a new key version, sealed to the remaining members and devices ([example 11](example/11-qr-sign-in)).
+- **Group keys to a device** use `sealGroupKey` and `openGroupKey` unchanged: the signature covers the recipient's public key, and a device's key pair is its own, so no recipient kind is needed.
+- **Pushes to a device** use `sealForUser` and `openSealed` unchanged, with the device's public key and key pair. Seal once per push token: to the browser's device key, or to the user's key for the phone app.
+- **`sealForLink` and `openLink` are deprecated** and will be removed in the next minor release: they send `key_A` itself to whoever showed the QR code.
+
 ### Settings
 
 ```ts
@@ -68,7 +97,7 @@ createCrypto(sodium, { accept: ["X-Wing", "X25519"] });          // also reads a
 createCrypto(sodium, { kem: "X25519" });                         // version 1 only, for a runtime without X-Wing
 ```
 
-`kem` is the kind of key pair `createUserKeys` and `newLinkRequest` make. `accept` lists the suites an instance seals to and opens; anything else throws `suite not accepted`, so a server can't push a user back to X25519 by handing out a classical key. Which suite a ciphertext uses follows the recipient's key, and its first byte says which, so opening needs no settings beyond `accept`. To move existing users, give each a new X-Wing key pair, wrap it like the old one, and re-seal their group keys to it.
+`kem` is the kind of key pair `createUserKeys`, `newDeviceKeys` and `newLinkRequest` make. `accept` lists the suites an instance seals to and opens; anything else throws `suite not accepted`, so a server can't push a user back to X25519 by handing out a classical key. Which suite a ciphertext uses follows the recipient's key, and its first byte says which, so opening needs no settings beyond `accept`. To move existing users, give each a new X-Wing key pair, wrap it like the old one, and re-seal their group keys to it.
 
 Every function takes and returns `Uint8Array`. Encoding (base64, JSON) is up to the app.
 
@@ -116,7 +145,7 @@ Limits to know before building on it:
 - **Weak passwords give the server `key_A`.** See "Passwords" above.
 - **Post-quantum for confidentiality, not authenticity.** X-Wing keeps recorded ciphertexts safe from a future quantum computer. Signatures are Ed25519, classical.
 - **Signatures help only once members check each other's keys.** A server can still hand out its own key pair as a member's. Show each user's `fingerprint` and let members compare it, and warn when one changes.
-- **Linking a browser hands over the private key.** Before calling `sealForLink`, show a confirmation on the phone ("Link a new browser to your account?"), and in the browser compare the `publicKey` that `openLink` returns with the account's. Put both `publicKey` and `secret` from `newLinkRequest` in the QR code, never send the secret to the server, and treat the QR code as secret until it's used: a photo of it is enough to forge a link.
+- **Linking a browser trusts whoever shows the QR code.** With `linkDevice`, a phished link gets the groups the user ticked until the device is removed (the deprecated `sealForLink` gave away `key_A`). Show a confirmation on the phone with what the server saw of the browser, tick no group by default, and offer passkeys first. Put both `publicKey` and `secret` from `newLinkRequest` in the QR code, never send the secret to the server, and treat the QR code as secret until it's used: a photo of it is enough to forge a link.
 
 ## License
 

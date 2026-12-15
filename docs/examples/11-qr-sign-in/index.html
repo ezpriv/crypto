@@ -4,7 +4,7 @@
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<title>11 · Sign in on a computer by QR code · ezpriv/crypto</title>
-	<meta name="description" content="On the web version, the user scans a QR code with the phone, confirms, and the computer is signed in with all their data, without typing a password.">
+	<meta name="description" content="On the web version, the user scans a QR code with the phone, confirms, ticks the groups the computer may open, and the computer is signed in with those groups, without typing a password.">
 	<meta name="theme-color" content="#0a0f1e">
 	<link rel="canonical" href="https://ezpriv.xyz/examples/11-qr-sign-in/">
 	<link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -29,7 +29,7 @@
 		<div class="crumbs"><a href="/examples/">Examples</a> / 11</div>
 		<span class="eyebrow">Example 11</span>
 		<h1>Sign in on a computer by QR code</h1>
-		<p class="lead">On the web version, the user scans a QR code with the phone, confirms, and the computer is signed in with all their data, without typing a password.</p>
+		<p class="lead">On the web version, the user scans a QR code with the phone, confirms, ticks the groups the computer may open, and the computer is signed in with those groups, without typing a password.</p>
 		<div class="links">
 			<a class="button" href="#in-practice">In practice</a>
 			<a class="button" href="#flow">Step-by-step flow</a>
@@ -39,14 +39,14 @@
 
 		<h2 id="in-practice"><span class="section-tag">1</span>In practice</h2>
 		<div class="prose">
-			<p><strong>What the user sees.</strong> On the web version, the user scans a QR code with the phone, confirms, and the computer is signed in with all their data, without typing a password. Behind that, the computer makes a one-time key pair and secret (<code>newLinkRequest</code>) and opens a channel on the server, which returns a <code>channelId</code> and a <code>receiveToken</code>. The QR code shows the channel, the one-time public key and the secret. The phone seals the user's key pair for that computer (<code>sealForLink</code>), and the server ties the channel to the user and creates a session. The computer receives with its <code>receiveToken</code>, opens the keys (<code>openLink</code>) and checks the public key is the account's.</p>
-			<p><strong>Why.</strong> Typing a long password on a shared or new computer is slow and exposes it to keyloggers. The phone already holds <code>key_A</code>, and the QR code is a channel from screen to camera that the server never sees.</p>
+			<p><strong>What the user sees.</strong> On the web version, the user scans a QR code with the phone, confirms, ticks the groups the computer may open, and the computer is signed in with those groups, without typing a password. Behind that, the computer makes its own device key pair and a one-time secret (<code>newLinkRequest</code>) and opens a channel on the server, which returns a <code>channelId</code> and a <code>receiveToken</code>. The QR code shows the channel, the device&#x27;s public key and the secret. The phone signs a device entry for the computer, seals each ticked group key to the device key, and binds both to the QR code (<code>linkDevice</code>); it also signs the user&#x27;s device list again with the new entry. The server ties the channel to the user and creates a session. The computer receives with its <code>receiveToken</code>, checks everything (<code>openDeviceLink</code>) and stores its device key and the group keys. <code>key_A</code> never leaves the phone.</p>
+			<p><strong>Why.</strong> Typing a long password on a shared or new computer is slow and exposes it to keyloggers. The phone already holds <code>key_A</code>, and the QR code is a channel from screen to camera that the server never sees. Sending <code>key_A</code> itself (the deprecated <code>sealForLink</code>) would hand every group, forever, to whoever showed the code; a device key gets only the groups ticked, until it&#x27;s removed.</p>
 			<h3>What the example shows failing</h3>
-<div class="table-wrap"><table><thead><tr><th>Attacker</th><th>Has</th><th>Fails because</th></tr></thead><tbody><tr><td>Knows only the computer's public key</td><td><code>channelId</code>, public key, no secret</td><td>Their sealed keys don't decrypt under the real secret: <code>cannot decrypt</code></td></tr><tr><td>A photo of the QR code</td><td><code>channelId</code>, public key, secret</td><td>No <code>receiveToken</code>, so the server gives nothing. And the sealed keys open only with the computer's private key, which never left it: <code>cannot open</code></td></tr><tr><td>A phone sending a private key of another pair</td><td>a mismatched key pair</td><td><code>openLink</code> checks the pair: <code>linked keys don&#x27;t match</code></td></tr></tbody></table></div>
+<div class="table-wrap"><table><thead><tr><th>Attacker</th><th>Has</th><th>Fails because</th></tr></thead><tbody><tr><td>Knows only the computer&#x27;s public key (the server, say)</td><td><code>channelId</code>, public key, no secret</td><td>Their box doesn&#x27;t decrypt under the real secret, so they can&#x27;t plant an entry or group keys: <code>cannot decrypt</code></td></tr><tr><td>A server that serves its own identity as Ana&#x27;s</td><td>a signing key it holds</td><td>The box names the phone&#x27;s signing key: <code>device link doesn&#x27;t match</code></td></tr><tr><td>A photo of the QR code</td><td><code>channelId</code>, public key, secret</td><td>No <code>receiveToken</code>, so the server gives nothing; the group keys open only with the computer&#x27;s private key</td></tr><tr><td>A box replayed to another channel or user</td><td>a box from another link</td><td><code>channelId</code> and <code>userId</code> are in the box: <code>wrong context</code></td></tr><tr><td>A server that serves the old device list after an unlink</td><td>Ana&#x27;s earlier signed list</td><td>Ben has seen a higher sequence: <code>old device list</code></td></tr><tr><td>A server that asks Ben to seal to the removed laptop</td><td>the laptop&#x27;s old signed entry</td><td>It isn&#x27;t in the newest list: <code>device removed</code></td></tr><tr><td>The removed laptop</td><td>the device key</td><td>The new key version isn&#x27;t sealed to it: <code>cannot open</code></td></tr></tbody></table></div>
 		</div>
 		<div class="two-col">
-			<div class="pros"><h3>Pros</h3><ul><li>No password typed on the computer. The server never sees the secret, and never sees <code>key_A</code>.</li><li>Only someone who read the QR code can make a link the computer accepts, so a server can't push its own keys to the computer.</li><li>A photo of the code can't receive the session or open the keys.</li><li>The channel works once and the computer checks the public key, so a replayed or swapped link is caught.</li></ul></div>
-			<div class="cons"><h3>Cons and limits</h3><ul><li><strong>Linking trusts whoever shows the QR code.</strong> If an attacker gets the user to scan the attacker's code (a phishing page that shows its own QR), the attacker's computer gets <code>key_A</code> (<a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#limits">SPEC.md, Limits</a>). The phone must ask the user to confirm, with what the server saw of that browser (type, rough location), and the app's prefix keeps other apps from scanning it for you.</li><li><strong>The QR code is secret until it's used.</strong> A photo of it is enough to forge a link to that computer. Keep channels short-lived.</li><li><strong>The QR code is large.</strong> An X-Wing public key is 1216 bytes, so the code carries about 1.7 KB of text and is dense. Show it big enough for a phone camera to read from the screen.</li><li><strong>The browser then holds <code>key_A</code>,</strong> with the risks of any web copy (<a href="/examples/05-device-and-synced-copies/">05</a>): scripts on the page can read it. Offer "sign out of all browsers".</li><li><strong>The whole key pair moves.</strong> There's no per-device key to revoke. Removing a computer's access means signing it out; it keeps any key it copied.</li></ul></div>
+			<div class="pros"><h3>Pros</h3><ul><li>No password typed on the computer, and <code>key_A</code> never leaves the phone. The server never sees the secret.</li><li>The computer gets only the groups ticked on the phone (none by default). Phishing the QR code gets those groups while the device stays linked, not the account.</li><li>Only someone who read the QR code can make a link the computer accepts, and every group key is signed by the user, so a server can&#x27;t push its own keys to the computer.</li><li>Removing a device is a signed list with a higher sequence, so the server can neither hide it nor bring the device back.</li><li>The device key also receives pushes (<code>sealForUser</code>), so the browser&#x27;s service worker can open them.</li></ul></div>
+			<div class="cons"><h3>Cons and limits</h3><ul><li><strong>Linking trusts whoever shows the QR code.</strong> If an attacker gets the user to scan the attacker&#x27;s code (a phishing page that shows its own QR), the attacker&#x27;s computer gets the ticked groups until the user removes it (<a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#limits">SPEC.md, Limits</a>). The phone must ask the user to confirm, with what the server saw of that browser (type, rough location), and should tick nothing by default.</li><li><strong>The QR code is secret until it&#x27;s used.</strong> A photo of it is enough to forge a link to that computer. Keep channels short-lived.</li><li><strong>The QR code is large.</strong> An X-Wing public key is 1216 bytes, so the code carries about 1.7 KB of text and is dense. Show it big enough for a phone camera to read from the screen.</li><li><strong>The browser holds the device key and its groups&#x27; keys,</strong> with the risks of any web copy (<a href="/examples/05-device-and-synced-copies/">05</a>): scripts on the page can read them. Wrap them with a non-extractable WebCrypto key in IndexedDB, and keep a strict Content-Security-Policy.</li><li><strong>Removing a device rotates its groups.</strong> Each group it had gets a new key version, sealed to the remaining members and devices (<a href="/examples/08-member-removal/">08</a>); the removed device keeps what it already read.</li><li><strong>Changes go through a phone.</strong> Another group, or a new key version for a group it has, needs a member to seal it to the device. A new member trusts the first device list they see; after that, they refuse a lower sequence.</li></ul></div>
 		</div>
 
 		<h2 id="flow"><span class="section-tag">2</span>Step-by-step flow</h2>
@@ -58,19 +58,33 @@
 		<h2 id="code"><span class="section-tag">3</span>Code</h2>
 		<div class="prose">
 			<p>The key lines from <a href="https://github.com/ezpriv/crypto/blob/main/example/11-qr-sign-in/index.ts"><code>example/11-qr-sign-in/index.ts</code></a>. The full file runs every party in one process and ends with <code>node:assert</code> checks.</p>
-			<pre><code class="language-ts">// computer
-const link = ez.newLinkRequest();
-const qr = `example-link:1:${channelId}:${toB64url(link.publicKey)}:${toB64url(link.secret)}`;
+			<pre><code class="language-ts">// 1. computer
+const laptop = ez.newLinkRequest(); // its device key pair, kept, and a one-time secret
+const qr = `example-link:1:${channelId}:${toB64url(laptop.publicKey)}:${toB64url(laptop.secret)}`;
 
-// phone, after the user confirms
+// 2. phone, after the user confirms and ticks &quot;trip&quot;
 const { channelId, linkPublicKey, linkSecret } = parseQr(qr);
-const sealed = ez.sealForLink({ userKeys: ana, channelId, userId: &quot;ana&quot;, linkPublicKey, linkSecret });
+const sent = ez.linkDevice({
+  userKeys: ana, userId: &quot;ana&quot;, deviceId: &quot;laptop&quot;, groups: [&quot;trip&quot;], createdAt: Date.now(),
+  groupKeys: [{ groupId: &quot;trip&quot;, keyVersion: 1, groupKey }], channelId, linkPublicKey, linkSecret,
+});
+const list = { userId: &quot;ana&quot;, sequence: 1, devices: [sent.device] };
+const signature = ez.signDeviceList({ ...list, signer: ez.signingKeys(ana) });
 
-// computer, after receiving with its receiveToken
-const keys = ez.openLink({ sealed, channelId, userId, linkKeys: link });
-assert.deepEqual(keys.publicKey, accountPublicKey);</code></pre>
+// 3. computer, after receiving with its receiveToken and fetching Ana's identity
+const { groupKeys } = ez.openDeviceLink({ ...sent, channelId, userId, linkKeys: laptop, identity });
+
+// members, before sealing a group key to one of Ana's devices
+ez.verifyDeviceList({ list, identity, lastSequence });
+const device = ez.checkDevice({ devices: list.devices, deviceId, groupId });
+
+// 4. unlinking: a new list without the device, then a new key version for each of its groups
+const next = { userId: &quot;ana&quot;, sequence: 2, devices: [] };
+ez.signDeviceList({ ...next, signer });
+ez.sealGroupKey({ groupId: &quot;trip&quot;, keyVersion: 2, groupKey: ez.newGroupKey(), publicKey, signer });</code></pre>
 <p>The <code>example-link:</code> prefix is the app's own, so neither another app nor the system camera acts on the code. <code>receiveToken</code> is not in it.</p>
-<div class="table-wrap"><table><thead><tr><th>Function</th><th>Spec</th></tr></thead><tbody><tr><td><code>newLinkRequest</code>, <code>sealForLink</code>, <code>openLink</code></td><td><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Ciphertexts</a> (Linked)</td></tr></tbody></table></div>
+<div class="table-wrap"><table><thead><tr><th>Function</th><th>Spec</th></tr></thead><tbody><tr><td><code>newLinkRequest</code>, <code>linkDevice</code>, <code>openDeviceLink</code></td><td><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#devices">Devices</a>, <a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Ciphertexts</a> (Linked)</td></tr><tr><td><code>signDevice</code>, <code>verifyDevice</code>, <code>signDeviceList</code>, <code>verifyDeviceList</code>, <code>checkDevice</code></td><td><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#devices">Devices</a>, <a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#signatures">Signatures</a></td></tr><tr><td><code>sealGroupKey</code>, <code>openGroupKey</code> to a device</td><td><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#devices">Devices</a></td></tr></tbody></table></div>
+<p>Pushes to the computer use <code>sealForUser</code> with the device&#x27;s public key, and <code>openSealed</code> with its key pair, unchanged.</p>
 			<h3>Run it</h3>
 			<pre><code class="language-bash">git clone https://github.com/ezpriv/crypto.git &amp;&amp; cd crypto
 pnpm install &amp;&amp; pnpm build

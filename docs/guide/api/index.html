@@ -28,7 +28,7 @@
 		<span class="eyebrow">Guide</span>
 		<h1>API reference</h1>
 		<p class="lead">One entry point, <code>createCrypto(sodium, settings?)</code>, returns every function. Each takes and returns <code>Uint8Array</code>, and a function with more than three inputs takes one object.</p>
-		<ul class="toc"><li><a href="#createCrypto"><code>createCrypto</code></a></li><li><a href="#createUserKeys"><code>createUserKeys</code></a></li><li><a href="#signingKeys"><code>signingKeys</code></a></li><li><a href="#signIdentity"><code>signIdentity</code></a></li><li><a href="#verifyIdentity"><code>verifyIdentity</code></a></li><li><a href="#fingerprint"><code>fingerprint</code></a></li><li><a href="#newGroupKey"><code>newGroupKey</code></a></li><li><a href="#newSalt"><code>newSalt</code></a></li><li><a href="#passwordKeys"><code>passwordKeys</code></a></li><li><a href="#newRecoveryWords"><code>newRecoveryWords</code></a></li><li><a href="#keyFromWords"><code>keyFromWords</code></a></li><li><a href="#keyFromPrf"><code>keyFromPrf</code></a></li><li><a href="#wrapKey"><code>wrapKey</code></a></li><li><a href="#unwrapKey"><code>unwrapKey</code></a></li><li><a href="#encryptRow"><code>encryptRow</code></a></li><li><a href="#decryptRow"><code>decryptRow</code></a></li><li><a href="#signRows"><code>signRows</code></a></li><li><a href="#verifyRows"><code>verifyRows</code></a></li><li><a href="#sealGroupKey"><code>sealGroupKey</code></a></li><li><a href="#openGroupKey"><code>openGroupKey</code></a></li><li><a href="#sealForUser"><code>sealForUser</code></a></li><li><a href="#openSealed"><code>openSealed</code></a></li><li><a href="#rotateUserKeys"><code>rotateUserKeys</code></a></li><li><a href="#newLinkRequest"><code>newLinkRequest</code></a></li><li><a href="#sealForLink"><code>sealForLink</code></a></li><li><a href="#openLink"><code>openLink</code></a></li><li><a href="#decryptOldRow"><code>decryptOldRow</code></a></li><li><a href="#openOldGroupKey"><code>openOldGroupKey</code></a></li><li><a href="#openOldSealed"><code>openOldSealed</code></a></li><li><a href="#constants">Constants and types</a></li><li><a href="#errors">Errors</a></li></ul>
+		<ul class="toc"><li><a href="#createCrypto"><code>createCrypto</code></a></li><li><a href="#createUserKeys"><code>createUserKeys</code></a></li><li><a href="#signingKeys"><code>signingKeys</code></a></li><li><a href="#signIdentity"><code>signIdentity</code></a></li><li><a href="#verifyIdentity"><code>verifyIdentity</code></a></li><li><a href="#fingerprint"><code>fingerprint</code></a></li><li><a href="#newGroupKey"><code>newGroupKey</code></a></li><li><a href="#newSalt"><code>newSalt</code></a></li><li><a href="#passwordKeys"><code>passwordKeys</code></a></li><li><a href="#newRecoveryWords"><code>newRecoveryWords</code></a></li><li><a href="#keyFromWords"><code>keyFromWords</code></a></li><li><a href="#keyFromPrf"><code>keyFromPrf</code></a></li><li><a href="#wrapKey"><code>wrapKey</code></a></li><li><a href="#unwrapKey"><code>unwrapKey</code></a></li><li><a href="#encryptRow"><code>encryptRow</code></a></li><li><a href="#decryptRow"><code>decryptRow</code></a></li><li><a href="#signRows"><code>signRows</code></a></li><li><a href="#verifyRows"><code>verifyRows</code></a></li><li><a href="#sealGroupKey"><code>sealGroupKey</code></a></li><li><a href="#openGroupKey"><code>openGroupKey</code></a></li><li><a href="#sealForUser"><code>sealForUser</code></a></li><li><a href="#openSealed"><code>openSealed</code></a></li><li><a href="#rotateUserKeys"><code>rotateUserKeys</code></a></li><li><a href="#newDeviceKeys"><code>newDeviceKeys</code></a></li><li><a href="#signDevice"><code>signDevice</code></a></li><li><a href="#verifyDevice"><code>verifyDevice</code></a></li><li><a href="#signDeviceList"><code>signDeviceList</code></a></li><li><a href="#verifyDeviceList"><code>verifyDeviceList</code></a></li><li><a href="#checkDevice"><code>checkDevice</code></a></li><li><a href="#newLinkRequest"><code>newLinkRequest</code></a></li><li><a href="#linkDevice"><code>linkDevice</code></a></li><li><a href="#openDeviceLink"><code>openDeviceLink</code></a></li><li><a href="#sealForLink"><code>sealForLink</code></a></li><li><a href="#openLink"><code>openLink</code></a></li><li><a href="#decryptOldRow"><code>decryptOldRow</code></a></li><li><a href="#openOldGroupKey"><code>openOldGroupKey</code></a></li><li><a href="#openOldSealed"><code>openOldSealed</code></a></li><li><a href="#constants">Constants and types</a></li><li><a href="#errors">Errors</a></li></ul>
 		<div class="prose">
 		<section class="api-entry" id="createCrypto">
 			<h3>createCrypto</h3>
@@ -192,24 +192,78 @@
 			<p><strong>Throws:</strong> <code>key must be 32 bytes</code> (a wrapping key), <code>groupKey must be 32 bytes</code>, <code>keyVersion must be a non-negative integer</code>, <code>suite not accepted</code>.</p>
 			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#limits">Spec</a></p>
 		</section>
+		<section class="api-entry" id="newDeviceKeys">
+			<h3>newDeviceKeys</h3>
+			<pre class="sig"><code class="language-ts">newDeviceKeys(): KeyPair</code></pre>
+			<p>A device's own key pair, of kind <code>settings.kem</code>, for a browser that unlocks with the password, a passkey or the words: it opens <code>key_A</code> for a moment, seals the group keys to this key pair, then drops <code>key_A</code>. The private key stays on the device that made it. A device opens values sealed to it with <code>sealForUser</code> and <code>openSealed</code>, unchanged.</p>
+			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#devices">Spec</a></p>
+		</section>
+		<section class="api-entry" id="signDevice">
+			<h3>signDevice</h3>
+			<pre class="sig"><code class="language-ts">signDevice({ device, signer }): Uint8Array</code></pre>
+			<p>Signs a device entry, <code>{ userId, deviceId, devicePublicKey, groups, createdAt }</code>, with the user's <code>signingKeys</code>. <code>groups</code> is a list of group ids or <code>"all"</code>; <code>createdAt</code> is milliseconds since 1970. The order of the groups doesn't matter.</p>
+			<p><strong>Throws:</strong> <code>duplicate group</code>, <code>createdAt must be a non-negative integer</code>, <code>publicKey must be 32 or 1216 bytes</code>, <code>suite not accepted</code>, <code>signer privateKey must be 64 bytes</code>.</p>
+			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#devices">Spec</a></p>
+		</section>
+		<section class="api-entry" id="verifyDevice">
+			<h3>verifyDevice</h3>
+			<pre class="sig"><code class="language-ts">verifyDevice({ device, signature, identity }): void</code></pre>
+			<p>Throws unless <code>identity</code> (<code>{ userId, publicKey, signingPublicKey, signature }</code>) checks out with <code>verifyIdentity</code>, the entry names that user, and <code>signature</code> is the identity's signing key's over exactly this entry.</p>
+			<p><strong>Throws:</strong> <code>bad signature</code>, <code>wrong user</code>, <code>duplicate group</code>, <code>suite not accepted</code>.</p>
+			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#devices">Spec</a></p>
+		</section>
+		<section class="api-entry" id="signDeviceList">
+			<h3>signDeviceList</h3>
+			<pre class="sig"><code class="language-ts">signDeviceList({ userId, sequence, devices, signer }): Uint8Array</code></pre>
+			<p>Signs the user's whole list of devices. Raise <code>sequence</code> on every change: removing a device is a new list without it. The order of <code>devices</code> doesn't matter.</p>
+			<p><strong>Throws:</strong> <code>wrong user</code> (an entry for another user), <code>duplicate device</code>, <code>sequence must be a non-negative integer</code>, <code>signer privateKey must be 64 bytes</code>.</p>
+			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#devices">Spec</a></p>
+		</section>
+		<section class="api-entry" id="verifyDeviceList">
+			<h3>verifyDeviceList</h3>
+			<pre class="sig"><code class="language-ts">verifyDeviceList({ list, identity, lastSequence }): void</code></pre>
+			<p>Throws unless <code>identity</code> checks out, <code>list</code> (<code>{ userId, sequence, devices, signature }</code>) is that user's and signed by them, and its <code>sequence</code> is at least <code>lastSequence</code>, the highest this reader has verified (0 at first). Store <code>list.sequence</code> afterwards: a server then can't hide a removal or bring a removed device back.</p>
+			<p><strong>Throws:</strong> <code>bad signature</code>, <code>wrong user</code>, <code>old device list</code>, <code>duplicate device</code>.</p>
+			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#devices">Spec</a></p>
+		</section>
+		<section class="api-entry" id="checkDevice">
+			<h3>checkDevice</h3>
+			<pre class="sig"><code class="language-ts">checkDevice({ devices, deviceId, groupId? }): DeviceEntry</code></pre>
+			<p>The entry for <code>deviceId</code> in a list <code>verifyDeviceList</code> accepted. Call it before sealing a group key to a device: it throws when the device was removed, or when <code>groupId</code> is given and the entry doesn't name it (or say <code>"all"</code>).</p>
+			<p><strong>Throws:</strong> <code>device removed</code>, <code>group not in device entry</code>.</p>
+			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#devices">Spec</a></p>
+		</section>
 		<section class="api-entry" id="newLinkRequest">
 			<h3>newLinkRequest</h3>
 			<pre class="sig"><code class="language-ts">newLinkRequest(): LinkRequest</code></pre>
-			<p>A one-time key pair of kind <code>settings.kem</code> (a 1216-byte public key for X-Wing, 32 bytes for X25519) and a 32-byte secret for a new browser. Its QR code carries <code>publicKey</code> and <code>secret</code>; the private key never leaves the browser.</p>
-			
-			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Spec</a></p>
+			<p>A device key pair of kind <code>settings.kem</code> (a 1216-byte public key for X-Wing, 32 bytes for X25519) and a one-time 32-byte secret, for a browser that links from the phone. Its QR code carries <code>publicKey</code> and <code>secret</code>. Keep the key pair as the device's own; forget the secret once linked.</p>
+			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#devices">Spec</a></p>
+		</section>
+		<section class="api-entry" id="linkDevice">
+			<h3>linkDevice</h3>
+			<pre class="sig"><code class="language-ts">linkDevice({ userKeys, userId, deviceId, groups, createdAt, groupKeys, channelId, linkPublicKey, linkSecret }): { device, signature, groupKeys, box }</code></pre>
+			<p>On the phone, after the user confirms and ticks the groups: signs the device entry for <code>linkPublicKey</code>, seals each of <code>groupKeys</code> (<code>{ groupId, keyVersion, groupKey }</code>) to it, signed, and makes <code>box</code>, which binds them to the QR code's secret, <code>channelId</code> and <code>userId</code>. Send all four; <code>key_A</code> never leaves the phone. Then sign the device list again with the new entry.</p>
+			<p><strong>Throws:</strong> <code>group not in device entry</code> (a group key outside <code>groups</code>), <code>duplicate group</code>, <code>suite not accepted</code>, <code>invalid public key</code>, <code>key must be 32 bytes</code> (the secret).</p>
+			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#devices">Spec</a></p>
+		</section>
+		<section class="api-entry" id="openDeviceLink">
+			<h3>openDeviceLink</h3>
+			<pre class="sig"><code class="language-ts">openDeviceLink({ box, channelId, userId, linkKeys, identity, device, signature, groupKeys }): { device, groupKeys }</code></pre>
+			<p>On the computer: checks everything the phone sent before anything is saved. <code>box</code> must open for this channel, user and device key, decrypt under the QR secret and name the signing key in <code>identity</code>; the entry must verify against it and name this device's key; every group key must be for a group in the entry and signed by the user. Returns the entry and the opened group keys (<code>{ groupId, keyVersion, groupKey }</code>).</p>
+			<p><strong>Throws:</strong> <code>wrong context</code> (another channel or user), <code>cannot open</code>, <code>cannot decrypt</code> (a wrong secret), <code>wrong user</code>, <code>device link doesn't match</code>, <code>bad signature</code>, <code>wrong device</code>, <code>group not in device entry</code>.</p>
+			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#devices">Spec</a></p>
 		</section>
 		<section class="api-entry" id="sealForLink">
 			<h3>sealForLink</h3>
 			<pre class="sig"><code class="language-ts">sealForLink({ userKeys, channelId, userId, linkPublicKey, linkSecret }): Uint8Array</code></pre>
-			<p>On the phone: encrypts the user's key pair under the QR secret, then seals it to the browser's one-time public key. Ask the user to confirm first: whoever showed the QR code gets the private key.</p>
+			<p><strong>Deprecated</strong> in 0.4, removed after: it sends <code>key_A</code> itself to whoever showed the QR code. Use <code>linkDevice</code>. On the phone: encrypts the user's key pair under the QR secret, then seals it to the browser's one-time public key. Ask the user to confirm first: whoever showed the QR code gets the private key.</p>
 			<p><strong>Throws:</strong> <code>privateKey must be 32 bytes</code>, <code>publicKey must be 32 or 1216 bytes</code>, <code>key must be 32 bytes</code>, <code>suite not accepted</code>, <code>invalid public key</code> (the link public key from the QR code).</p>
 			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Spec</a></p>
 		</section>
 		<section class="api-entry" id="openLink">
 			<h3>openLink</h3>
 			<pre class="sig"><code class="language-ts">openLink({ sealed, channelId, userId, linkKeys }): KeyPair</code></pre>
-			<p>In the browser: opens the user's key pair. Compare the returned <code>publicKey</code> with the account's before using the keys.</p>
+			<p><strong>Deprecated</strong>, with <code>sealForLink</code>. Use <code>openDeviceLink</code>. In the browser: opens the user's key pair. Compare the returned <code>publicKey</code> with the account's before using the keys.</p>
 			<p><strong>Throws:</strong> <code>cannot open</code>, <code>cannot decrypt</code>, <code>wrong context</code>, <code>suite not accepted</code>, <code>linked keys must be 64 or 1248 bytes</code>, <code>linked keys don't match</code>.</p>
 			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Spec</a></p>
 		</section>
@@ -261,15 +315,22 @@ ez.settings; // { kem: "X-Wing", accept: ["X-Wing"] }, frozen</code></pre>
 				<tr><td><code>ezpriv: cannot open</code></td><td>Sealed to another public key, or changed</td></tr>
 				<tr><td><code>ezpriv: suite not accepted</code></td><td>Sealing to, or opening, a suite this instance's <code>accept</code> leaves out</td></tr>
 				<tr><td><code>ezpriv: wrong context</code></td><td>Opened with another group id, key version, context, channel or user than it was sealed for, or a format 2 group key or value given to the new functions</td></tr>
-				<tr><td><code>ezpriv: bad signature</code></td><td>Not signed by the expected key: a group key, a signed value, an identity or a row list that someone else signed, or that changed after signing</td></tr>
+				<tr><td><code>ezpriv: bad signature</code></td><td>Not signed by the expected key: a group key, a signed value, an identity, a row list, a device entry or a device list that someone else signed, or that changed after signing</td></tr>
 				<tr><td><code>ezpriv: not signed</code></td><td><code>openSealed</code> got <code>signerPublicKey</code>, but the value was sealed without a signer</td></tr>
 				<tr><td><code>ezpriv: signed, pass signerPublicKey</code></td><td><code>openSealed</code> got a signed value without <code>signerPublicKey</code></td></tr>
 				<tr><td><code>ezpriv: bad padding</code></td><td>A row or sealed value whose padding is malformed</td></tr>
+				<tr><td><code>ezpriv: wrong user</code></td><td>A device entry or list that names another user than the identity, or an identity for another user than the link</td></tr>
+				<tr><td><code>ezpriv: old device list</code></td><td><code>verifyDeviceList</code> got a <code>sequence</code> lower than the reader has seen</td></tr>
+				<tr><td><code>ezpriv: device removed</code></td><td><code>checkDevice</code> didn't find the device in the newest list</td></tr>
+				<tr><td><code>ezpriv: group not in device entry</code></td><td>A group key for a group the device entry doesn't name</td></tr>
+				<tr><td><code>ezpriv: device link doesn't match</code></td><td>The identity's signing key, or the entry, isn't the one the phone bound to the QR code</td></tr>
+				<tr><td><code>ezpriv: wrong device</code></td><td>A device entry for another device's public key</td></tr>
+				<tr><td><code>ezpriv: duplicate group</code>, <code>ezpriv: duplicate device</code></td><td>A device entry naming a group twice, or a list naming a device twice</td></tr>
 				<tr><td><code>ezpriv: duplicate row</code></td><td><code>signRows</code> or <code>verifyRows</code> got the same table and row id twice</td></tr>
 				<tr><td><code>ezpriv: unsupported version</code></td><td>The first byte isn't the one expected: <code>0x02</code> for rows, <code>0x01</code> for wraps, links and format 2 rows, <code>0x01</code> or <code>0x02</code> for Sealed</td></tr>
 				<tr><td><code>ezpriv: ciphertext too short</code></td><td>Truncated input</td></tr>
 				<tr><td><code>ezpriv: &lt;name&gt; must be &lt;n&gt; bytes</code></td><td>A key, signing key, salt or PRF output of the wrong length</td></tr>
-				<tr><td><code>ezpriv: &lt;name&gt; must be a non-negative integer</code></td><td>A <code>keyVersion</code> or <code>sequence</code> that isn't a safe non-negative integer</td></tr>
+				<tr><td><code>ezpriv: &lt;name&gt; must be a non-negative integer</code></td><td>A <code>keyVersion</code>, <code>sequence</code>, <code>lastSequence</code> or <code>createdAt</code> that isn't a safe non-negative integer</td></tr>
 				<tr><td><code>ezpriv: publicKey must be 32 or 1216 bytes</code></td><td>A public key that is neither X25519 nor X-Wing</td></tr>
 				<tr><td><code>ezpriv: password params …</code></td><td>Argon2id parameters that aren't integers, or are outside the floor and cap</td></tr>
 				<tr><td><code>ezpriv: invalid public key</code></td><td>Sealing to a public key libsodium refuses, such as 32 zero bytes, or an X-Wing key whose ML-KEM half is out of range</td></tr>

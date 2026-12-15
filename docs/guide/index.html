@@ -82,7 +82,7 @@ const sealed = ez.sealForUser({ value: bytes, context: "notification", publicKey
 				<tr><td><code>password</code></td><td><code>keyP</code>, from Argon2id over the password</td><td><a href="/examples/01-account-setup/">01</a>, <a href="/examples/02-unlock-with-password/">02</a></td></tr>
 				<tr><td><code>recovery</code></td><td><code>key_R</code>, from 18 BIP-39 words (or the 12 that version 1 made)</td><td><a href="/examples/03-recover-with-words/">03</a></td></tr>
 				<tr><td><code>passkey:&lt;credentialId&gt;</code></td><td><code>key_F</code>, from a passkey's PRF output</td><td><a href="/examples/04-passkey-prf/">04</a></td></tr>
-				<tr><td>another device</td><td>platform storage, or a QR link</td><td><a href="/examples/05-device-and-synced-copies/">05</a>, <a href="/examples/11-qr-sign-in/">11</a></td></tr>
+				<tr><td>another device</td><td>platform storage; a browser linked by QR code gets its own device key instead</td><td><a href="/examples/05-device-and-synced-copies/">05</a>, <a href="/examples/11-qr-sign-in/">11</a></td></tr>
 			</tbody>
 		</table></div>
 		<h3>Group keys and rows</h3>
@@ -107,7 +107,7 @@ const sealed = ez.sealForUser({ value: bytes, context: "notification", publicKey
 				<tr><td>Encrypted</td><td><code>0x01 ‖ nonce (24) ‖ XChaCha20-Poly1305 ciphertext and tag</code></td><td><code>wrapKey</code></td></tr>
 				<tr><td>Encrypted, committed</td><td><code>0x02 ‖ nonce (24) ‖ commitment (32) ‖ XChaCha20-Poly1305(padded value) and tag</code></td><td><code>encryptRow</code></td></tr>
 				<tr><td>Sealed</td><td><code>0x02 ‖ X-Wing ciphertext (1120) ‖ nonce (24) ‖ XChaCha20-Poly1305(header ‖ payload) and tag</code>, or <code>0x01 ‖ crypto_box_seal(header ‖ payload)</code> for an X25519 key</td><td><code>sealGroupKey</code>, <code>sealForUser</code></td></tr>
-				<tr><td>Linked</td><td>an Encrypted value under the QR secret, inside a Sealed box</td><td><code>sealForLink</code></td></tr>
+				<tr><td>Linked</td><td>an Encrypted value under the QR secret, inside a Sealed box</td><td><code>linkDevice</code> (and the deprecated <code>sealForLink</code>)</td></tr>
 			</tbody>
 		</table></div>
 		<p>Group keys and signed values carry a 64-byte Ed25519 signature inside the sealed payload. Data that format 2 wrote opens with <code>decryptOldRow</code>, <code>openOldGroupKey</code> and <code>openOldSealed</code>, so an app can read it once and write it again.</p>
