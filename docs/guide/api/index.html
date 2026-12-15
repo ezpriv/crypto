@@ -256,7 +256,7 @@
 		<section class="api-entry" id="sealForLink">
 			<h3>sealForLink</h3>
 			<pre class="sig"><code class="language-ts">sealForLink({ userKeys, channelId, userId, linkPublicKey, linkSecret }): Uint8Array</code></pre>
-			<p><strong>Deprecated</strong> in 0.4, removed after: it sends <code>key_A</code> itself to whoever showed the QR code. Use <code>linkDevice</code>. On the phone: encrypts the user's key pair under the QR secret, then seals it to the browser's one-time public key. Ask the user to confirm first: whoever showed the QR code gets the private key.</p>
+			<p><strong>Deprecated</strong> in 0.4, removed after: it sends <code>key_A</code> itself to whoever showed the QR code. Use <code>linkDevice</code>. On the phone: encrypts the user's key pair under the QR secret, then seals it to the browser's device public key (from newLinkRequest). Ask the user to confirm first: whoever showed the QR code gets the private key.</p>
 			<p><strong>Throws:</strong> <code>privateKey must be 32 bytes</code>, <code>publicKey must be 32 or 1216 bytes</code>, <code>key must be 32 bytes</code>, <code>suite not accepted</code>, <code>invalid public key</code> (the link public key from the QR code).</p>
 			<p><a href="https://github.com/ezpriv/crypto/blob/main/SPEC.md#ciphertexts">Spec</a></p>
 		</section>

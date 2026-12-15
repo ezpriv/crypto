@@ -1317,8 +1317,8 @@ export function createCrypto(sodium: Sodium, settings: Settings = {}) {
 		 * `openDeviceLink`. Kept for one release (0.4), removed after.
 		 *
 		 * On the phone: encrypts the user's key pair under the QR secret, then seals it to the
-		 * browser's one-time public key. Ask the user to confirm before calling this: whoever
-		 * showed the QR code gets the private key.
+		 * browser's device public key (from newLinkRequest). Ask the user to confirm before calling
+		 * this: whoever showed the QR code gets the private key.
 		 */
 		sealForLink({
 			userKeys,
