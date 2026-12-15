@@ -1254,11 +1254,9 @@ export function createCrypto(sodium: Sodium, settings: Settings = {}) {
 		},
 
 		/**
-		 * On the computer: checks everything the phone sent before anything is saved. `box` must be
-		 * for this channel, user and device key, and made with the QR code's secret; it names the
-		 * signing key the phone used. `identity` must carry that key, the entry must be signed by
-		 * it and name this device, and every group key must be for a group in the entry and signed
-		 * by the user. Returns the entry and the opened group keys.
+		 * On the computer: checks everything the phone sent before anything is saved: the box (this
+		 * channel, user, device key and QR secret), the identity's signing key, the entry, and every
+		 * group key. Returns the entry and the opened group keys. See SPEC.md, "Devices".
 		 */
 		openDeviceLink({
 			box,
