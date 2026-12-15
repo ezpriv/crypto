@@ -54,6 +54,7 @@ ez.decryptRow({ encrypted: row.data, groupKey, keyVersion: row.keyVersion, table
 - The key version is bound into each sealed copy and each row. If the server relabels Ben's version 2 copy as version 1, `openGroupKey` refuses it with `ezpriv: wrong context`, and a row under the wrong version is `ezpriv: cannot decrypt`.
 - Each sealed copy is signed, so the server can't seal a version 2 of its own to the members.
 - The same steps work when a key may have leaked, for example through an invite link ([07](../07-invite-link)) or a member's old `key_A` ([03](../03-recover-with-words)).
+- **Removing a linked device works the same way** ([11](../11-qr-sign-in)): the user signs their device list again without it, with a higher `sequence` (`signDeviceList`), then each group the device had gets a new key version, sealed to the remaining members and to each of their devices that `checkDevice` allows for that group. Members refuse the old list (`verifyDeviceList`: `old device list`) and the removed device (`checkDevice`: `device removed`).
 
 ## Cons and limits
 

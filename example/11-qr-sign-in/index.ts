@@ -1,6 +1,13 @@
-// Signing in on a computer by scanning a QR code with the phone, which hands key_A over.
+// Signing a computer in by scanning a QR code with the phone. The computer keeps its own device
+// key pair and gets only the groups ticked on the phone; key_A never leaves the phone.
 import assert from "node:assert/strict";
 import { createHash, timingSafeEqual } from "node:crypto";
+import type {
+	DeviceEntry,
+	DeviceList,
+	Identity,
+	SealedGroupKey,
+} from "@ezpriv/crypto";
 import {
 	brief,
 	createServer,
@@ -8,24 +15,58 @@ import {
 	fromB64url,
 	random,
 	show,
+	text,
 	toB64url,
 } from "../_shared/setup.ts";
 
 interface Channel {
 	receiveHash: Uint8Array;
 	userId?: string;
-	sealed?: Uint8Array;
+	sent?: Sent;
 	session?: string;
+}
+/** What the phone sends for the computer. */
+interface Sent {
+	device: DeviceEntry;
+	signature: Uint8Array;
+	groupKeys: SealedGroupKey[];
+	box: Uint8Array;
 }
 
 const server = createServer();
 const channels = server.table<Channel>("link_channels");
-const publicKeys = server.table<Uint8Array>("public_keys"); // userId → public key
+const identities = server.table<Identity>("identities"); // userId → published identity
+const deviceLists = server.table<DeviceList>("device_lists"); // userId → signed list
+const groupKeys = server.table<SealedGroupKey[]>("group_keys"); // recipient → sealed keys
 const sha256 = (value: string) => createHash("sha256").update(value).digest();
 
-// Ana is signed in on her phone.
-const ana = ez.createUserKeys();
-publicKeys.set("ana", ana.publicKey);
+// Ana is signed in on her phone; Ben shares the "trip" group with her. Each has published an identity.
+const user = (userId: string) => {
+	const keys = ez.createUserKeys();
+	const identity = {
+		userId,
+		publicKey: keys.publicKey,
+		...ez.signIdentity({ userKeys: keys, userId }),
+	};
+	identities.set(userId, identity);
+	return { userId, keys, signer: ez.signingKeys(keys) };
+};
+const ana = user("ana");
+const ben = user("ben");
+const groups = {
+	trip: { keyVersion: 1, groupKey: ez.newGroupKey(), members: [ana, ben] },
+	home: { keyVersion: 1, groupKey: ez.newGroupKey(), members: [ana] },
+};
+const tripRow = ez.encryptRow({
+	value: text('{"name":"Pizza","amountClp":12990}'),
+	groupKey: groups.trip.groupKey,
+	keyVersion: 1,
+	table: "expense",
+	rowId: "r1",
+});
+// What each reader remembers: the highest device-list sequence it verified per user.
+const seenByBen = new Map<string, number>();
+const seenByAna = new Map<string, number>();
 
 // Server: POST /link. Anyone may open a channel; the server keeps a hash of receiveToken.
 function openChannel() {
@@ -34,89 +75,237 @@ function openChannel() {
 	channels.set(channelId, { receiveHash: sha256(receiveToken) });
 	return { channelId, receiveToken };
 }
-// Server: POST /link/<channelId> from a signed-in phone. Ties the channel to that user.
-function approve(channelId: string, userId: string, sealed: Uint8Array) {
+// Server: POST /link/<channelId> from a signed-in phone. Ties the channel to that user, stores
+// the signed device list and the group keys sealed to the device.
+function approve(
+	channelId: string,
+	userId: string,
+	sent: Sent,
+	list: DeviceList,
+) {
 	const channel = channels.get(channelId);
 	assert.ok(channel && !channel.userId, "unknown or used channel");
-	Object.assign(channel, { userId, sealed, session: toB64url(random(32)) });
+	Object.assign(channel, { userId, sent, session: toB64url(random(32)) });
+	deviceLists.set(userId, list);
+	groupKeys.set(sent.device.deviceId, sent.groupKeys);
 }
 // Server: GET /link/<channelId> with the receiveToken. Works once.
 function receive(channelId: string, receiveToken: string) {
 	const channel = channels.get(channelId);
-	if (!channel?.userId || !channel.sealed) return;
+	if (!channel?.userId || !channel.sent) return;
 	if (!timingSafeEqual(sha256(receiveToken), channel.receiveHash)) return;
 	channels.delete(channelId);
-	const { userId, sealed, session } = channel;
-	return { userId, sealed, session };
+	const { userId, sent, session } = channel;
+	return { userId, sent, session };
 }
 
-// Computer: a one-time key pair and secret, and a channel. The QR code carries the channel,
-// the public key and the secret, but not receiveToken, which stays on the computer.
-// The prefix is the app's own, so no other app or the system camera opens it.
-const link = ez.newLinkRequest();
+// 1. Computer: its device key pair (kept) and a one-time secret, and a channel. The QR code
+// carries the channel, the public key and the secret, but not receiveToken.
+const laptop = ez.newLinkRequest();
 const { channelId, receiveToken } = openChannel();
-const qr = `example-link:1:${channelId}:${toB64url(link.publicKey)}:${toB64url(link.secret)}`;
-const shown = qr.slice(0, qr.lastIndexOf(":"));
-console.log(`QR: ${shown}:<secret, ${brief(link.secret)}>`);
-const openOnComputer = (sealed: Uint8Array, userId: string) =>
-	ez.openLink({ sealed, channelId, userId, linkKeys: link });
+const qr = `example-link:1:${channelId}:${toB64url(laptop.publicKey)}:${toB64url(laptop.secret)}`;
+console.log(
+	`QR: ${qr.slice(0, qr.lastIndexOf(":"))}:<secret, ${brief(laptop.secret)}>`,
+);
 
-// Phone: read the code, ask the user, then seal key_A for the computer.
+// 2. Phone: read the code, confirm, tick groups, then sign the entry and seal the ticked keys.
 function parseQr(value: string) {
 	const match = /^example-link:1:([\w-]+):([\w-]+):([\w-]+)$/.exec(value);
 	if (!match) throw new Error("not a link code");
 	const [, id = "", publicKey = "", secret = ""] = match;
-	const linkPublicKey = fromB64url(publicKey);
-	return { channelId: id, linkPublicKey, linkSecret: fromB64url(secret) };
+	return {
+		channelId: id,
+		linkPublicKey: fromB64url(publicKey),
+		linkSecret: fromB64url(secret),
+	};
 }
 const scanned = parseQr(qr);
-// In a real app: "Link a new browser to your account?", with the browser and rough location the
-// server saw when the channel opened. Whoever showed the code gets key_A (SPEC.md, Limits).
-const userConfirmed = true;
-assert.ok(userConfirmed);
-const sealed = ez.sealForLink({ userKeys: ana, userId: "ana", ...scanned });
-approve(scanned.channelId, "ana", sealed);
+// In a real app: "Link Chrome on macOS in Santiago?", a fresh Face ID, then a checkbox per group,
+// none ticked by default. Ana ticks only "trip".
+const ticked = ["trip"] as const;
+const sent = ez.linkDevice({
+	userKeys: ana.keys,
+	userId: "ana",
+	deviceId: "laptop",
+	groups: [...ticked],
+	createdAt: Date.now(),
+	groupKeys: ticked.map((groupId) => ({ groupId, ...groups[groupId] })),
+	...scanned,
+});
+// The phone also signs the device list again, with the new entry and a higher sequence.
+const list1 = { userId: "ana", sequence: 1, devices: [sent.device] };
+const signedList1 = {
+	...list1,
+	signature: ez.signDeviceList({ ...list1, signer: ana.signer }),
+};
+approve(scanned.channelId, "ana", sent, signedList1);
 
 // Attacker with a photo of the QR code: no receiveToken, so the server gives nothing…
 assert.equal(receive(channelId, toB64url(random(32))), undefined);
-// …and the sealed keys only open with the computer's private key, which never left it.
-const photo = { ...ez.createUserKeys(), secret: scanned.linkSecret };
-assert.throws(
-	() => ez.openLink({ sealed, channelId, userId: "ana", linkKeys: photo }),
-	/ezpriv: cannot open/,
-);
 
-// Computer: receive, open, and check the keys are the account's before using them.
+// 3. Computer: receive, fetch Ana's identity with the new session, check everything, then save.
 const received = receive(channelId, receiveToken);
-assert.ok(received);
-const keys = openOnComputer(received.sealed, received.userId);
-// In a real app: fetch the account's public key with the new session.
-assert.deepEqual(keys.publicKey, publicKeys.get(received.userId));
-assert.deepEqual(keys.privateKey, ana.privateKey);
-const session = `${received.session?.slice(0, 6)}…`; // a credential: don't log it
-show("Computer holds", { session, key_A: brief(keys.privateKey) });
+assert.ok(received?.userId && received.sent);
+const openHere = (changes: Partial<Parameters<typeof ez.openDeviceLink>[0]>) =>
+	ez.openDeviceLink({
+		...(received.sent as Sent),
+		channelId,
+		userId: received.userId as string,
+		linkKeys: laptop,
+		identity: identities.get(received.userId as string) as Identity,
+		...changes,
+	});
+const linked = openHere({});
+const trip = linked.groupKeys.find((g) => g.groupId === "trip");
+assert.ok(trip);
+const expense = ez.decryptRow({
+	encrypted: tripRow,
+	...trip,
+	table: "expense",
+	rowId: "r1",
+});
+show("Computer holds", {
+	session: `${received.session?.slice(0, 6)}…`, // a credential: don't log it
+	devicePrivateKey: brief(laptop.privateKey),
+	groups: linked.groupKeys.map((g) => g.groupId),
+	expense: new TextDecoder().decode(expense),
+});
+assert.equal(linked.groupKeys.length, 1); // "home" was never sent: no key, no rows
 assert.equal(receive(channelId, receiveToken), undefined); // the channel is gone
 
-// Attacker who knows only the public key, not the secret: they push their own keys so the
-// computer would sign in to their account. Without the secret, it fails.
+// Pushes are sealed to the device key, as to a user's.
+const push = ez.sealForUser({
+	value: text('{"title":"Trip","body":"Ben added Pizza"}'),
+	context: "notification",
+	publicKey: sent.device.devicePublicKey,
+});
+assert.ok(
+	ez.openSealed({ sealed: push, context: "notification", keyPair: laptop }),
+);
+
+// Someone who knows only the device's public key (the server, say) can't plant keys: without
+// the QR secret the box doesn't decrypt. With Mallory's own identity under Ana's name:
 const mallory = ez.createUserKeys();
-const forge = (userKeys: typeof ana, userId: string, linkSecret: Uint8Array) =>
-	ez.sealForLink({
-		userKeys,
-		channelId,
-		userId,
-		linkPublicKey: link.publicKey,
-		linkSecret,
-	});
-const guess = ez.newGroupKey();
+const forged = ez.linkDevice({
+	...scanned,
+	userKeys: mallory,
+	userId: "ana",
+	deviceId: "laptop",
+	groups: "all",
+	createdAt: 0,
+	groupKeys: [{ groupId: "home", keyVersion: 1, groupKey: ez.newGroupKey() }],
+	linkSecret: ez.newGroupKey(),
+});
+const fakeAna = {
+	userId: "ana",
+	publicKey: mallory.publicKey,
+	...ez.signIdentity({ userKeys: mallory, userId: "ana" }),
+};
 assert.throws(
-	() => openOnComputer(forge(mallory, "mallory", guess), "mallory"),
+	() => openHere({ ...forged, identity: fakeAna }),
 	/ezpriv: cannot decrypt/,
 );
-// A private key that doesn't belong to the public key is refused.
-const mismatched = { publicKey: ana.publicKey, privateKey: mallory.privateKey };
+// A server that swaps in its own identity for Ana's: the box names the phone's signing key.
 assert.throws(
-	() => openOnComputer(forge(mismatched, "ana", link.secret), "ana"),
-	/ezpriv: linked keys don't match/,
+	() => openHere({ identity: fakeAna }),
+	/ezpriv: device link doesn't match/,
 );
+// A box replayed to another channel or user.
+assert.throws(
+	() => openHere({ channelId: "another" }),
+	/ezpriv: wrong context/,
+);
+assert.throws(
+	() =>
+		openHere({ userId: "ben", identity: identities.get("ben") as Identity }),
+	/ezpriv: wrong context/,
+);
+
+// Members seal later key versions to devices in a user's newest signed list, for their groups only.
+function devicesFor(
+	userId: string,
+	groupId: string,
+	seen: Map<string, number>,
+) {
+	const list = deviceLists.get(userId);
+	if (!list) return []; // this user has no devices
+	const identity = identities.get(userId) as Identity;
+	ez.verifyDeviceList({ list, identity, lastSequence: seen.get(userId) ?? 0 });
+	seen.set(userId, list.sequence);
+	return list.devices
+		.filter((d) => d.groups === "all" || d.groups.includes(groupId))
+		.map((d) =>
+			ez.checkDevice({ devices: list.devices, deviceId: d.deviceId, groupId }),
+		);
+}
+assert.deepEqual(
+	devicesFor("ana", "trip", seenByBen).map((d) => d.deviceId),
+	["laptop"],
+);
+assert.deepEqual(devicesFor("ana", "home", seenByBen), []);
+
+// 4. Unlinking, on the phone: a new list without the laptop, then a new key for each group it had,
+// sealed to the remaining members and their devices for that group.
+const list2 = { userId: "ana", sequence: 2, devices: [] };
+deviceLists.set("ana", {
+	...list2,
+	signature: ez.signDeviceList({ ...list2, signer: ana.signer }),
+});
+const removed = sent.device;
+for (const groupId of removed.groups === "all"
+	? Object.keys(groups)
+	: removed.groups) {
+	const group = groups[groupId as keyof typeof groups];
+	group.keyVersion += 1;
+	group.groupKey = ez.newGroupKey();
+	for (const member of group.members) {
+		const recipients = [
+			{ id: member.userId, publicKey: member.keys.publicKey },
+			...devicesFor(member.userId, groupId, seenByAna).map((d) => ({
+				id: d.deviceId,
+				publicKey: d.devicePublicKey,
+			})),
+		];
+		for (const { id, publicKey } of recipients) {
+			const sealed = ez.sealGroupKey({
+				groupId,
+				keyVersion: group.keyVersion,
+				groupKey: group.groupKey,
+				publicKey,
+				signer: ana.signer,
+			});
+			groupKeys.set(id, [
+				...(groupKeys.get(id) ?? []),
+				{ groupId, keyVersion: group.keyVersion, sealed },
+			]);
+		}
+	}
+}
+// Ben reads the new list: no laptop. If the server later serves the old list again, Ben
+// refuses it, since he has seen sequence 2.
+const current = deviceLists.get("ana") as DeviceList;
+assert.deepEqual(devicesFor("ana", "trip", seenByBen), []);
+assert.throws(
+	() => ez.checkDevice({ devices: current.devices, deviceId: "laptop" }),
+	/ezpriv: device removed/,
+);
+deviceLists.set("ana", signedList1);
+assert.throws(
+	() => devicesFor("ana", "trip", seenByBen),
+	/ezpriv: old device list/,
+);
+deviceLists.set("ana", current);
+// The laptop can't open trip's new key version; it keeps only what it already read.
+const v2 = groupKeys.get("ben")?.find((g) => g.keyVersion === 2);
+assert.ok(v2);
+assert.throws(
+	() =>
+		ez.openGroupKey({
+			...v2,
+			keyPair: laptop,
+			signerPublicKey: ana.signer.publicKey,
+		}),
+	/ezpriv: cannot open/,
+);
+assert.equal(groups.home.keyVersion, 1); // home was never on the laptop: no rotation
 console.log("\n✓ 11 QR sign-in");

@@ -44,6 +44,8 @@ The notification code can't run JavaScript, so it uses the ports, tested against
 - **iOS:** a Notification Service Extension calling `openSealed` from [`ports/swift`](../../ports/swift), with `key_A` from a keychain access group shared with the app ([05](../05-device-and-synced-copies)).
 - **Android:** a `FirebaseMessagingService` calling `openSealed` from [`ports/kotlin`](../../ports/kotlin), tested on a device in [`apps/android-notifications`](../../apps/android-notifications).
 
+**Browsers** hold their own device key, never `key_A` ([11](../11-qr-sign-in)), so a push to one is sealed to the device's public key instead, with the same `sealForUser`, and its service worker opens it with `openSealed` and the device key pair, unchanged. Seal one copy per push token: to the browser's device key, or to the user's key for the phone app.
+
 Both ports take the same `signerPublicKey`. The extension reads the senders' signing keys the app checked from the same shared storage as `key_A`.
 
 | Function | Spec |

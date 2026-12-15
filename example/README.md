@@ -16,7 +16,7 @@ Everything outside the library is simulated in-process and marked `// In a real 
 | [08 · Removing a member](08-member-removal) | A new key version for the members who stay; a relabeled version refused | `newGroupKey`, `sealGroupKey`, `openGroupKey`, `encryptRow`, `decryptRow` |
 | [09 · Sealed ingest](09-sealed-ingest) | The server seals inbound data (an email, a webhook) that only its owner opens | `sealForUser`, `openSealed` |
 | [10 · Push notifications](10-push-notifications) | Notification text sealed per recipient, with a fallback | `sealForUser`, `openSealed` |
-| [11 · Sign in by QR code](11-qr-sign-in) | A computer gets the user's keys from the phone, and three attackers fail | `newLinkRequest`, `sealForLink`, `openLink` |
+| [11 · Sign in by QR code](11-qr-sign-in) | A computer gets its own device key and the groups ticked on the phone, then is unlinked; every attacker fails | `newLinkRequest`, `linkDevice`, `openDeviceLink`, `signDeviceList`, `verifyDeviceList`, `checkDevice` |
 | [12 · Live list by link](12-live-table-link) | Encrypted items, plain assignments, a list key in the link | `newGroupKey`, `encryptRow`, `decryptRow` |
 | [13 · Migration](13-migration) | Existing plain rows encrypted by the first member, switched all at once | `createUserKeys`, `signingKeys`, `newGroupKey`, `encryptRow`, `sealGroupKey`, `openGroupKey` |
 

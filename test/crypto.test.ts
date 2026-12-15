@@ -3,7 +3,10 @@ import sodium from "libsodium-wrappers-sumo";
 import { beforeAll, describe, expect, test } from "vitest";
 import {
 	createCrypto,
+	type DeviceEntry,
 	frame,
+	type GroupKey,
+	type Identity,
 	type Kem,
 	type KeyPair,
 	type LinkRequest,
@@ -29,6 +32,33 @@ const pair = (keys: { publicKey: string; privateKey: string }): KeyPair => ({
 type XWingVector = Record<"seed" | "pk" | "eseed" | "ct" | "ss", string>;
 const FAST = { opsLimit: 2, memLimit: 19 * 1024 * 1024 };
 const BOTH: Kem[] = ["X-Wing", "X25519"];
+
+type DeviceJson = Omit<DeviceEntry, "devicePublicKey"> & {
+	devicePublicKey: string;
+};
+const device = (v: DeviceJson): DeviceEntry => ({
+	...v,
+	devicePublicKey: bytes(v.devicePublicKey),
+});
+const utf8 = (fields: string[]) => text(frame(fields));
+const blake = (message: Uint8Array, key: string) =>
+	sodium.crypto_generichash(32, message, text(key));
+/** SPEC.md, "Devices": what a device entry's signature covers, written out without the library. */
+const deviceMessage = (d: DeviceJson) =>
+	new Uint8Array([
+		...utf8([
+			"ezpriv/sig",
+			"ezpriv/device",
+			"1",
+			d.userId,
+			d.deviceId,
+			String(d.createdAt),
+			...(d.groups === "all"
+				? ["all", ""]
+				: ["list", frame([...d.groups].sort())]),
+		]),
+		...bytes(d.devicePublicKey),
+	]);
 
 /** Copies `value` with one bit of byte `index` flipped; negative indexes count from the end. */
 const flip = (value: Uint8Array, index: number) => {
@@ -293,6 +323,128 @@ describe("vectors", () => {
 				}),
 			),
 		).toBe(v.signature);
+	});
+
+	test("device entries and lists are signed over SPEC.md's bytes", () => {
+		expect(vectors.deviceVersion).toBe(1);
+
+		for (const v of vectors.signDevice) {
+			const signer = c.signingKeys(keys[v.signer] as KeyPair);
+
+			expect(
+				sodium.crypto_sign_verify_detached(
+					bytes(v.signature),
+					deviceMessage(v.device),
+					signer.publicKey,
+				),
+			).toBe(true);
+			expect(hex(c.signDevice({ device: device(v.device), signer }))).toBe(
+				v.signature,
+			);
+		}
+		const [l] = vectors.signDeviceList;
+		const sorted = [...l.devices].sort((a: DeviceJson, b: DeviceJson) =>
+			a.deviceId < b.deviceId ? -1 : 1,
+		);
+		const digest = blake(
+			new Uint8Array(
+				sorted.flatMap((d: DeviceJson) => [
+					...utf8([d.deviceId]),
+					...blake(deviceMessage(d), "ezpriv/device-hash"),
+				]),
+			),
+			"ezpriv/devices",
+		);
+		const signer = c.signingKeys(keys[l.signer] as KeyPair);
+		expect(
+			sodium.crypto_sign_verify_detached(
+				bytes(l.signature),
+				new Uint8Array([
+					...utf8(["ezpriv/sig", "ezpriv/devices", "1", l.userId, "2"]),
+					...digest,
+				]),
+				signer.publicKey,
+			),
+		).toBe(true);
+		expect(
+			hex(
+				c.signDeviceList({
+					userId: l.userId,
+					sequence: l.sequence,
+					devices: l.devices.map(device),
+					signer,
+				}),
+			),
+		).toBe(l.signature);
+	});
+
+	test("device links of both suites open, and bind SPEC.md's 64 bytes", () => {
+		expect(
+			vectors.linkDevice.map((v: { kem: string }) => v.kem).sort(),
+		).toEqual(["X-Wing", "X25519"]);
+		for (const v of vectors.linkDevice) {
+			const linkKeys = links[v.recipient] as LinkRequest;
+			const identity = {
+				userId: v.identity.userId,
+				publicKey: bytes(v.identity.publicKey),
+				signingPublicKey: bytes(v.identity.signingPublicKey),
+				signature: bytes(v.identity.signature),
+			};
+			const fields = ["ezpriv/device-link", v.channelId, v.userId];
+
+			const opened = c.openDeviceLink({
+				box: bytes(v.box),
+				channelId: v.channelId,
+				userId: v.userId,
+				linkKeys,
+				identity,
+				device: device(v.device),
+				signature: bytes(v.signature),
+				groupKeys: v.groupKeys.map((g: { sealed: string }) => ({
+					...g,
+					sealed: bytes(g.sealed),
+				})),
+			});
+			const box = bytes(v.box);
+			const suite = String(box[0]);
+			const sealed =
+				suite === "1"
+					? sodium.crypto_box_seal_open(
+							box.subarray(1),
+							linkKeys.publicKey,
+							linkKeys.privateKey,
+						)
+					: sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
+							null,
+							box.subarray(1 + 1120 + 24),
+							"",
+							box.subarray(1 + 1120, 1 + 1120 + 24),
+							sodium.crypto_kem_xwing_dec(
+								box.subarray(1, 1 + 1120),
+								linkKeys.privateKey,
+							),
+						);
+			const header = utf8([suite, ...fields]);
+			const encrypted = sealed.subarray(header.length);
+			const bound = sodium.crypto_aead_xchacha20poly1305_ietf_decrypt(
+				null,
+				encrypted.subarray(1 + 24),
+				frame(["1", ...fields]),
+				encrypted.subarray(1, 1 + 24),
+				linkKeys.secret,
+			);
+
+			expect(opened.groupKeys.map((g) => hex(g.groupKey))).toEqual(
+				v.groupKeys.map((g: { groupKey: string }) => g.groupKey),
+			);
+			expect(suite).toBe(v.kem === "X-Wing" ? "2" : "1");
+			expect(sealed.subarray(0, header.length)).toEqual(header);
+			expect(encrypted[0]).toBe(1);
+			expect(hex(bound)).toBe(
+				v.identity.signingPublicKey +
+					hex(blake(deviceMessage(v.device), "ezpriv/device-hash")),
+			);
+		}
 	});
 
 	test("both suites appear in every Sealed vector list", () => {
@@ -1547,5 +1699,519 @@ describe("rotateUserKeys", () => {
 				}),
 			).toThrow(/^ezpriv: cannot open$/);
 		}
+	});
+});
+
+describe("devices", () => {
+	const d = createCrypto(sodium);
+	type Phone = { keys: KeyPair; userId: string; identity: Identity };
+	const user = (userId: string): Phone => {
+		const keys = d.createUserKeys();
+		return {
+			keys,
+			userId,
+			identity: {
+				userId,
+				publicKey: keys.publicKey,
+				...d.signIdentity({ userKeys: keys, userId }),
+			},
+		};
+	};
+	let groupKeys: GroupKey[];
+	/** Steps 1 to 2 of the QR flow: the computer's request, and what the phone sends back. */
+	const link = (ana: Phone, groups: string[] | "all" = ["trip", "home"]) => {
+		const request = d.newLinkRequest();
+		const sent = d.linkDevice({
+			userKeys: ana.keys,
+			userId: ana.userId,
+			deviceId: "laptop",
+			groups,
+			createdAt: 1765800000000,
+			groupKeys: groupKeys.filter(
+				(g) => groups === "all" || groups.includes(g.groupId),
+			),
+			channelId: "ch-1",
+			linkPublicKey: request.publicKey,
+			linkSecret: request.secret,
+		});
+		const open = (changes: Partial<Parameters<typeof d.openDeviceLink>[0]>) =>
+			d.openDeviceLink({
+				box: sent.box,
+				channelId: "ch-1",
+				userId: ana.userId,
+				linkKeys: request,
+				identity: ana.identity,
+				device: sent.device,
+				signature: sent.signature,
+				groupKeys: sent.groupKeys,
+				...changes,
+			});
+		return { request, sent, open };
+	};
+	let ana: Phone;
+	let mallory: Phone;
+
+	beforeAll(() => {
+		groupKeys = [
+			{ groupId: "trip", keyVersion: 3, groupKey: d.newGroupKey() },
+			{ groupId: "home", keyVersion: 1, groupKey: d.newGroupKey() },
+		];
+		ana = user("ana");
+		mallory = user("mallory");
+	});
+
+	test("the computer gets the ticked group keys and a device entry signed by the user", () => {
+		const { request, sent, open } = link(ana);
+
+		const opened = open({});
+
+		expect(opened.groupKeys).toEqual(groupKeys);
+		expect(opened.device.devicePublicKey).toEqual(request.publicKey);
+		expect(request.publicKey.length).toBe(1216);
+		expect(sent.box[0]).toBe(2);
+		d.verifyDevice({
+			device: sent.device,
+			signature: sent.signature,
+			identity: ana.identity,
+		});
+		expect(d.newDeviceKeys().publicKey.length).toBe(1216);
+	});
+
+	test("the entry's group order doesn't matter, but duplicates are refused", () => {
+		const { sent } = link(ana);
+		const reordered = { ...sent.device, groups: ["home", "trip"] };
+
+		d.verifyDevice({
+			device: reordered,
+			signature: sent.signature,
+			identity: ana.identity,
+		});
+		expect(() =>
+			d.signDevice({
+				device: { ...sent.device, groups: ["trip", "trip"] },
+				signer: d.signingKeys(ana.keys),
+			}),
+		).toThrow(/^ezpriv: duplicate group$/);
+	});
+
+	test("an unsigned entry is refused", () => {
+		const { sent, open } = link(ana);
+
+		for (const signature of [new Uint8Array(0), new Uint8Array(64)]) {
+			expect(() =>
+				d.verifyDevice({
+					device: sent.device,
+					signature,
+					identity: ana.identity,
+				}),
+			).toThrow(/^ezpriv: bad signature$/);
+			expect(() => open({ signature })).toThrow(/^ezpriv: bad signature$/);
+		}
+	});
+
+	test("an entry signed by another user, or naming another user, is refused", () => {
+		const { sent, open } = link(ana);
+		const byMallory = d.signDevice({
+			device: sent.device,
+			signer: d.signingKeys(mallory.keys),
+		});
+		const forMallory = { ...sent.device, userId: "mallory" };
+
+		expect(() =>
+			d.verifyDevice({
+				device: sent.device,
+				signature: byMallory,
+				identity: ana.identity,
+			}),
+		).toThrow(/^ezpriv: bad signature$/);
+		expect(() => open({ signature: byMallory })).toThrow(
+			/^ezpriv: bad signature$/,
+		);
+		expect(() =>
+			d.verifyDevice({
+				device: forMallory,
+				signature: sent.signature,
+				identity: ana.identity,
+			}),
+		).toThrow(/^ezpriv: wrong user$/);
+		expect(() => open({ device: forMallory })).toThrow(/^ezpriv: wrong user$/);
+	});
+
+	test("a changed entry is refused: groups, device id, date or key", () => {
+		const { sent, open } = link(ana);
+
+		for (const device of [
+			{ ...sent.device, groups: ["trip"] },
+			{ ...sent.device, groups: "all" as const },
+			{ ...sent.device, deviceId: "desktop" },
+			{ ...sent.device, createdAt: sent.device.createdAt + 1 },
+		]) {
+			expect(() =>
+				d.verifyDevice({
+					device,
+					signature: sent.signature,
+					identity: ana.identity,
+				}),
+			).toThrow(/^ezpriv: bad signature$/);
+			expect(() => open({ device })).toThrow(/^ezpriv: bad signature$/);
+		}
+		const other = d.newDeviceKeys().publicKey;
+		const otherDevice = { ...sent.device, devicePublicKey: other };
+		const signature = d.signDevice({
+			device: otherDevice,
+			signer: d.signingKeys(ana.keys),
+		});
+		expect(() => open({ device: otherDevice, signature })).toThrow(
+			/^ezpriv: wrong device$/,
+		);
+	});
+
+	test("a group not in the entry is refused, on the phone, on the computer and by members", () => {
+		const { request, sent, open } = link(ana, ["trip"]);
+		const signer = d.signingKeys(ana.keys);
+		const home = groupKeys[1] as GroupKey;
+		const extra = {
+			groupId: "home",
+			keyVersion: 1,
+			sealed: d.sealGroupKey({
+				...home,
+				publicKey: request.publicKey,
+				signer,
+			}),
+		};
+
+		expect(sent.groupKeys.map((g) => g.groupId)).toEqual(["trip"]);
+		expect(open({ groupKeys: sent.groupKeys }).groupKeys).toHaveLength(1);
+		expect(() => open({ groupKeys: [...sent.groupKeys, extra] })).toThrow(
+			/^ezpriv: group not in device entry$/,
+		);
+		expect(() =>
+			d.checkDevice({
+				devices: [sent.device],
+				deviceId: "laptop",
+				groupId: "home",
+			}),
+		).toThrow(/^ezpriv: group not in device entry$/);
+		expect(() =>
+			d.linkDevice({
+				userKeys: ana.keys,
+				userId: "ana",
+				deviceId: "laptop",
+				groups: [],
+				createdAt: 1,
+				groupKeys,
+				channelId: "ch-1",
+				linkPublicKey: request.publicKey,
+				linkSecret: request.secret,
+			}),
+		).toThrow(/^ezpriv: group not in device entry$/);
+		const all = link(ana, "all").sent.device;
+		expect(
+			d.checkDevice({ devices: [all], deviceId: "laptop", groupId: "new" }),
+		).toBe(all);
+	});
+
+	test("a box made for another entry, even of the same device, is refused", () => {
+		const { request, sent } = link(ana, "all");
+		const again = d.linkDevice({
+			userKeys: ana.keys,
+			userId: "ana",
+			deviceId: "laptop",
+			groups: ["trip"],
+			createdAt: sent.device.createdAt,
+			groupKeys: [groupKeys[0] as GroupKey],
+			channelId: "ch-1",
+			linkPublicKey: request.publicKey,
+			linkSecret: request.secret,
+		});
+
+		expect(() =>
+			d.openDeviceLink({
+				...sent,
+				box: again.box,
+				channelId: "ch-1",
+				userId: "ana",
+				linkKeys: request,
+				identity: ana.identity,
+			}),
+		).toThrow(/^ezpriv: device link doesn't match$/);
+	});
+
+	test("a negative createdAt or lastSequence is refused", () => {
+		const { sent } = link(ana);
+		const list = { userId: "ana", sequence: 1, devices: [sent.device] };
+		const signature = d.signDeviceList({
+			...list,
+			signer: d.signingKeys(ana.keys),
+		});
+
+		expect(() =>
+			d.signDevice({
+				device: { ...sent.device, createdAt: -1 },
+				signer: d.signingKeys(ana.keys),
+			}),
+		).toThrow(/^ezpriv: createdAt must be a non-negative integer$/);
+		expect(() =>
+			d.verifyDeviceList({
+				list: { ...list, signature },
+				identity: ana.identity,
+				lastSequence: -1,
+			}),
+		).toThrow(/^ezpriv: lastSequence must be a non-negative integer$/);
+	});
+
+	test("a box replayed to another channel or user is refused", () => {
+		const { open } = link(ana);
+		const malloryLink = link(mallory);
+
+		expect(() => open({ channelId: "ch-2" })).toThrow(
+			/^ezpriv: wrong context$/,
+		);
+		expect(() =>
+			open({
+				userId: "mallory",
+				identity: mallory.identity,
+				device: malloryLink.sent.device,
+				signature: malloryLink.sent.signature,
+			}),
+		).toThrow(/^ezpriv: wrong context$/);
+		expect(() => malloryLink.open({ box: link(ana).sent.box })).toThrow(
+			/^ezpriv: cannot open$/,
+		);
+	});
+
+	test("a wrong QR secret is refused: whoever knows only the device's public key can't plant keys", () => {
+		const { request, open } = link(ana);
+		const planted = d.linkDevice({
+			userKeys: mallory.keys,
+			userId: "ana",
+			deviceId: "laptop",
+			groups: "all",
+			createdAt: 1,
+			groupKeys,
+			channelId: "ch-1",
+			linkPublicKey: request.publicKey,
+			linkSecret: d.newGroupKey(),
+		});
+		const forged = {
+			userId: "ana",
+			publicKey: mallory.keys.publicKey,
+			...d.signIdentity({ userKeys: mallory.keys, userId: "ana" }),
+		};
+
+		expect(() =>
+			open({
+				box: planted.box,
+				identity: forged,
+				device: planted.device,
+				signature: planted.signature,
+				groupKeys: planted.groupKeys,
+			}),
+		).toThrow(/^ezpriv: cannot decrypt$/);
+		expect(() =>
+			open({ linkKeys: { ...request, secret: d.newGroupKey() } }),
+		).toThrow(/^ezpriv: cannot decrypt$/);
+		expect(() => open({ identity: forged })).toThrow(
+			/^ezpriv: device link doesn't match$/,
+		);
+		expect(() => open({ identity: mallory.identity })).toThrow(
+			/^ezpriv: wrong user$/,
+		);
+	});
+
+	test("a group key the server sealed, or a changed box, is refused", () => {
+		const { request, sent, open } = link(ana);
+		const [trip] = groupKeys as [GroupKey];
+		const bySomeoneElse = {
+			groupId: "trip",
+			keyVersion: 3,
+			sealed: d.sealGroupKey({
+				...trip,
+				publicKey: request.publicKey,
+				signer: d.signingKeys(mallory.keys),
+			}),
+		};
+
+		expect(() => open({ groupKeys: [bySomeoneElse] })).toThrow(
+			/^ezpriv: bad signature$/,
+		);
+		expect(() => open({ box: flip(sent.box, -1) })).toThrow(
+			/^ezpriv: cannot open$/,
+		);
+	});
+
+	test("a removed device is refused: it isn't in the newest signed list", () => {
+		const { sent } = link(ana);
+		const phone = {
+			...sent.device,
+			deviceId: "phone-web",
+			groups: "all" as const,
+		};
+		const signer = d.signingKeys(ana.keys);
+		const v1 = {
+			userId: "ana",
+			sequence: 1,
+			devices: [sent.device, phone],
+		};
+		const v2 = { userId: "ana", sequence: 2, devices: [phone] };
+		const list1 = { ...v1, signature: d.signDeviceList({ ...v1, signer }) };
+		const list2 = { ...v2, signature: d.signDeviceList({ ...v2, signer }) };
+
+		d.verifyDeviceList({
+			list: list1,
+			identity: ana.identity,
+			lastSequence: 0,
+		});
+		expect(d.checkDevice({ devices: list1.devices, deviceId: "laptop" })).toBe(
+			sent.device,
+		);
+		d.verifyDeviceList({
+			list: list2,
+			identity: ana.identity,
+			lastSequence: 1,
+		});
+		expect(() =>
+			d.checkDevice({ devices: list2.devices, deviceId: "laptop" }),
+		).toThrow(/^ezpriv: device removed$/);
+		expect(() =>
+			d.verifyDeviceList({
+				list: { ...list2, devices: [phone, sent.device] },
+				identity: ana.identity,
+				lastSequence: 1,
+			}),
+		).toThrow(/^ezpriv: bad signature$/);
+	});
+
+	test("a lower list sequence is refused, so a server can't bring back an older list", () => {
+		const signer = d.signingKeys(ana.keys);
+		const v1 = { userId: "ana", sequence: 1, devices: [link(ana).sent.device] };
+		const list1 = { ...v1, signature: d.signDeviceList({ ...v1, signer }) };
+
+		expect(() =>
+			d.verifyDeviceList({
+				list: list1,
+				identity: ana.identity,
+				lastSequence: 2,
+			}),
+		).toThrow(/^ezpriv: old device list$/);
+		d.verifyDeviceList({
+			list: list1,
+			identity: ana.identity,
+			lastSequence: 1,
+		});
+		expect(() =>
+			d.verifyDeviceList({
+				list: { ...list1, sequence: 2 },
+				identity: ana.identity,
+				lastSequence: 1,
+			}),
+		).toThrow(/^ezpriv: bad signature$/);
+	});
+
+	test("a list signed by another user, naming another user or with a duplicate device is refused", () => {
+		const device = link(ana).sent.device;
+		const v1 = { userId: "ana", sequence: 1, devices: [device] };
+		const byMallory = {
+			...v1,
+			signature: d.signDeviceList({
+				...v1,
+				signer: d.signingKeys(mallory.keys),
+			}),
+		};
+
+		expect(() =>
+			d.verifyDeviceList({
+				list: byMallory,
+				identity: ana.identity,
+				lastSequence: 0,
+			}),
+		).toThrow(/^ezpriv: bad signature$/);
+		expect(() =>
+			d.verifyDeviceList({
+				list: byMallory,
+				identity: mallory.identity,
+				lastSequence: 0,
+			}),
+		).toThrow(/^ezpriv: wrong user$/);
+		expect(() =>
+			d.signDeviceList({
+				userId: "mallory",
+				sequence: 1,
+				devices: [device],
+				signer: d.signingKeys(mallory.keys),
+			}),
+		).toThrow(/^ezpriv: wrong user$/);
+		expect(() =>
+			d.signDeviceList({
+				...v1,
+				devices: [device, device],
+				signer: d.signingKeys(ana.keys),
+			}),
+		).toThrow(/^ezpriv: duplicate device$/);
+		expect(() =>
+			d.signDeviceList({
+				...v1,
+				sequence: -1,
+				signer: d.signingKeys(ana.keys),
+			}),
+		).toThrow(/^ezpriv: sequence must be a non-negative integer$/);
+	});
+
+	test("an X25519 device key is refused by an X-Wing-only instance", () => {
+		const classical = createCrypto(sodium, { kem: "X25519" }).newDeviceKeys();
+
+		expect(() =>
+			d.signDevice({
+				device: {
+					userId: "ana",
+					deviceId: "old",
+					devicePublicKey: classical.publicKey,
+					groups: "all",
+					createdAt: 0,
+				},
+				signer: d.signingKeys(ana.keys),
+			}),
+		).toThrow(/^ezpriv: suite not accepted$/);
+	});
+
+	test("sealForUser and openSealed work unchanged with a device key pair", () => {
+		const { request } = link(ana);
+		const value = text('{"title":"Pizza"}');
+		const sender = d.signingKeys(mallory.keys);
+
+		const plain = d.sealForUser({
+			value,
+			context: "notification",
+			publicKey: request.publicKey,
+		});
+		const signedPush = d.sealForUser({
+			value,
+			context: "notification",
+			publicKey: request.publicKey,
+			signer: sender,
+		});
+
+		expect(
+			d.openSealed({
+				sealed: plain,
+				context: "notification",
+				keyPair: request,
+			}),
+		).toEqual(value);
+		expect(
+			d.openSealed({
+				sealed: signedPush,
+				context: "notification",
+				keyPair: request,
+				signerPublicKey: sender.publicKey,
+			}),
+		).toEqual(value);
+		expect(() =>
+			d.openSealed({
+				sealed: plain,
+				context: "notification",
+				keyPair: ana.keys,
+			}),
+		).toThrow(/^ezpriv: cannot open$/);
 	});
 });
