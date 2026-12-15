@@ -65,7 +65,7 @@ export function runChecks(i: Inputs): { checks: Check[]; crossFile: Json } {
 			pair(k),
 		]),
 	);
-	const linkKeys = (name: string) => ({
+	const linkKeysOf = (name: string) => ({
 		...pair(vectors.keys[name]),
 		secret: bytes(vectors.keys[name].secret),
 	});
@@ -232,9 +232,96 @@ export function runChecks(i: Inputs): { checks: Check[]; crossFile: Json } {
 				sealed: bytes(l.sealed),
 				channelId: l.channelId,
 				userId: l.userId,
-				linkKeys: linkKeys(l.recipient),
+				linkKeys: linkKeysOf(l.recipient),
 			});
 			eq(hex(linked.privateKey), vectors.keys[l.user].privateKey, "linked key");
+		});
+	}
+	const key = (name: string) => {
+		const k = keys[name];
+		if (!k) throw new Error(`no key ${name}`);
+		return k;
+	};
+	const deviceOf = (d: Json) => ({
+		...d,
+		devicePublicKey: bytes(d.devicePublicKey),
+	});
+	check(spec, "Ed25519: device entries and the device list", () => {
+		for (const v of vectors.signDevice) {
+			const signer = both.signingKeys(key(v.signer));
+			eq(
+				hex(both.signDevice({ device: deviceOf(v.device), signer })),
+				v.signature,
+				"device entry signature",
+			);
+		}
+		const [l] = vectors.signDeviceList;
+		const signer = both.signingKeys(key(l.signer));
+		const list = {
+			userId: l.userId,
+			sequence: l.sequence,
+			devices: l.devices.map(deviceOf),
+		};
+		eq(
+			hex(both.signDeviceList({ ...list, signer })),
+			l.signature,
+			"device list signature",
+		);
+		const identity = {
+			userId: l.userId,
+			publicKey: key(l.signer).publicKey,
+			...both.signIdentity({ userKeys: key(l.signer), userId: l.userId }),
+		};
+		refuses(
+			() =>
+				both.verifyDeviceList({
+					list: { ...list, signature: bytes(l.signature) },
+					identity,
+					lastSequence: l.sequence + 1,
+				}),
+			"ezpriv: old device list",
+		);
+	});
+	for (const v of vectors.linkDevice) {
+		check(spec, `Device link ${v.kem}: entry, box and group keys`, () => {
+			const linkKeys = linkKeysOf(v.recipient);
+			const input = {
+				box: bytes(v.box),
+				channelId: v.channelId,
+				userId: v.userId,
+				linkKeys,
+				identity: {
+					userId: v.identity.userId,
+					publicKey: bytes(v.identity.publicKey),
+					signingPublicKey: bytes(v.identity.signingPublicKey),
+					signature: bytes(v.identity.signature),
+				},
+				device: deviceOf(v.device),
+				signature: bytes(v.signature),
+				groupKeys: v.groupKeys.map((g: Json) => ({
+					groupId: g.groupId,
+					keyVersion: g.keyVersion,
+					sealed: bytes(g.sealed),
+				})),
+			};
+			const opened = both.openDeviceLink(input);
+			eq(
+				hex(opened.groupKeys[0]?.groupKey ?? new Uint8Array()),
+				v.groupKeys[0].groupKey,
+				"group key",
+			);
+			refuses(
+				() => both.openDeviceLink({ ...input, channelId: "another" }),
+				"ezpriv: wrong context",
+			);
+			refuses(
+				() =>
+					both.openDeviceLink({
+						...input,
+						linkKeys: { ...linkKeys, secret: new Uint8Array(32) },
+					}),
+				"ezpriv: cannot decrypt",
+			);
 		});
 	}
 	check(spec, "fixed X-Wing Sealed vector (every byte known)", () => {
@@ -460,24 +547,78 @@ export function runChecks(i: Inputs): { checks: Check[]; crossFile: Json } {
 			);
 		},
 	);
-	check(uses, "11 QR sign-in: link a browser to this phone's keys", () => {
-		const user = xwingOnly.createUserKeys();
-		const request = xwingOnly.newLinkRequest();
-		const sealed = xwingOnly.sealForLink({
-			userKeys: user,
-			channelId: "c1",
-			userId: "u1",
-			linkPublicKey: request.publicKey,
-			linkSecret: request.secret,
-		});
-		const linked = xwingOnly.openLink({
-			sealed,
-			channelId: "c1",
-			userId: "u1",
-			linkKeys: request,
-		});
-		eq(hex(linked.publicKey), hex(user.publicKey), "linked keys");
-	});
+	check(
+		uses,
+		"11 QR sign-in: a device key, the ticked groups, unlinking",
+		() => {
+			const user = xwingOnly.createUserKeys();
+			const signer = xwingOnly.signingKeys(user);
+			const identity = {
+				userId: "u1",
+				publicKey: user.publicKey,
+				...xwingOnly.signIdentity({ userKeys: user, userId: "u1" }),
+			};
+			const request = xwingOnly.newLinkRequest();
+			const groupKey = xwingOnly.newGroupKey();
+			const sent = xwingOnly.linkDevice({
+				userKeys: user,
+				userId: "u1",
+				deviceId: "d1",
+				groups: ["g1"],
+				createdAt: Date.now(),
+				groupKeys: [{ groupId: "g1", keyVersion: 1, groupKey }],
+				channelId: "c1",
+				linkPublicKey: request.publicKey,
+				linkSecret: request.secret,
+			});
+			const input = {
+				...sent,
+				channelId: "c1",
+				userId: "u1",
+				linkKeys: request,
+				identity,
+			};
+			const opened = xwingOnly.openDeviceLink(input);
+			eq(
+				hex(opened.groupKeys[0]?.groupKey ?? new Uint8Array()),
+				hex(groupKey),
+				"group key",
+			);
+			refuses(
+				() => xwingOnly.openDeviceLink({ ...input, userId: "u2" }),
+				"ezpriv: wrong context",
+			);
+			const list = { userId: "u1", sequence: 2, devices: [] };
+			xwingOnly.verifyDeviceList({
+				list: {
+					...list,
+					signature: xwingOnly.signDeviceList({ ...list, signer }),
+				},
+				identity,
+				lastSequence: 1,
+			});
+			refuses(
+				() => xwingOnly.checkDevice({ devices: list.devices, deviceId: "d1" }),
+				"ezpriv: device removed",
+			);
+			const push = xwingOnly.sealForUser({
+				value: text("hi"),
+				context: "notification",
+				publicKey: request.publicKey,
+			});
+			eq(
+				hex(
+					xwingOnly.openSealed({
+						sealed: push,
+						context: "notification",
+						keyPair: request,
+					}),
+				),
+				hex(text("hi")),
+				"push to the device",
+			);
+		},
+	);
 	check(uses, "downgrade: an X-Wing-only app refuses X25519", () => {
 		const s = of(vectors.sealForUser, "X25519");
 		refuses(

@@ -6,6 +6,8 @@ export type { Sodium } from "./sodium.js";
 
 /** The format version in SPEC.md. */
 export const FORMAT = 3;
+/** The version of device entries and device lists (`ezpriv/device`, `ezpriv/devices`) in SPEC.md. */
+export const DEVICE_FORMAT = 1;
 export const DEFAULT_PASSWORD_PARAMS: PasswordParams = {
 	opsLimit: 3,
 	memLimit: 64 * 1024 * 1024,
@@ -44,16 +46,59 @@ export interface KeyPair {
 	privateKey: Uint8Array;
 }
 
-/** What a new browser shows as a QR code: `publicKey` and `secret`. The private key never leaves it. */
+/**
+ * What a new browser shows as a QR code: `publicKey` and `secret`. The key pair is the device's
+ * own, kept for as long as it stays linked; the private key never leaves it.
+ */
 export interface LinkRequest extends KeyPair {
 	secret: Uint8Array;
+}
+
+/** A user's published key and its signature, as `signIdentity` makes them. */
+export interface Identity {
+	userId: string;
+	publicKey: Uint8Array;
+	signingPublicKey: Uint8Array;
+	signature: Uint8Array;
+}
+
+/**
+ * One device in a user's device list: its own key pair's public key and the groups the user
+ * let it open (`"all"`: every group, present and future). `createdAt` is milliseconds since 1970.
+ */
+export interface DeviceEntry {
+	userId: string;
+	deviceId: string;
+	devicePublicKey: Uint8Array;
+	groups: string[] | "all";
+	createdAt: number;
+}
+
+/** A user's whole device list, signed by the user. `sequence` rises on every change. */
+export interface DeviceList {
+	userId: string;
+	sequence: number;
+	devices: DeviceEntry[];
+	signature: Uint8Array;
+}
+
+/** A group key for one group and key version, sealed or opened. */
+export interface SealedGroupKey {
+	groupId: string;
+	keyVersion: number;
+	sealed: Uint8Array;
+}
+export interface GroupKey {
+	groupId: string;
+	keyVersion: number;
+	groupKey: Uint8Array;
 }
 
 /** How a Sealed ciphertext reaches its recipient's key. See SPEC.md, "Suites". */
 export type Kem = "X-Wing" | "X25519";
 
 export interface Settings {
-	/** The kind of key pair `createUserKeys` and `newLinkRequest` make. Default `"X-Wing"`. */
+	/** The kind of key pair `createUserKeys`, `newDeviceKeys` and `newLinkRequest` make. Default `"X-Wing"`. */
 	kem?: Kem;
 	/** The suites this instance seals to and opens. Default `[kem]`. */
 	accept?: Kem[];
@@ -475,6 +520,35 @@ export function createCrypto(sodium: Sodium, settings: Settings = {}) {
 		return seal(concat(signature, groupKey), publicKey, fields);
 	}
 
+	function openGroupKey({
+		sealed,
+		groupId,
+		keyVersion,
+		keyPair,
+		signerPublicKey,
+	}: {
+		sealed: Uint8Array;
+		groupId: string;
+		keyVersion: number;
+		keyPair: KeyPair;
+		signerPublicKey: Uint8Array;
+	}): Uint8Array {
+		assertCounter("keyVersion", keyVersion);
+		const fields = ["ezpriv/signed-group-key", groupId, String(keyVersion)];
+		const groupKey = checkSigned(
+			open(sealed, keyPair, fields),
+			signerPublicKey,
+			(key) =>
+				signed(
+					fields[0] ?? "",
+					fields.slice(1),
+					concat(keyPair.publicKey, key),
+				),
+		);
+		assertLength("groupKey", groupKey, KEY_BYTES);
+		return groupKey;
+	}
+
 	function rowFields(table: string, rowId: string, keyVersion: number) {
 		assertCounter("keyVersion", keyVersion);
 		return ["ezpriv/row", table, rowId, String(keyVersion)];
@@ -509,6 +583,126 @@ export function createCrypto(sodium: Sodium, settings: Settings = {}) {
 		return signed("ezpriv/rows", [groupId, String(sequence)], rowsDigest(rows));
 	};
 
+	function verifyIdentity({
+		userId,
+		publicKey,
+		signingPublicKey,
+		signature,
+	}: Identity): void {
+		kemOf(publicKey);
+		verify(signature, identityMessage(userId, publicKey), signingPublicKey);
+	}
+
+	/** Sorted by UTF-8 bytes, duplicates refused: the order a list is signed in. */
+	function sortedIds<T>(
+		items: T[],
+		id: (item: T) => string,
+		duplicate: string,
+	) {
+		const sorted = items
+			.map((item) => ({ item, id: utf8(id(item)) }))
+			.sort((a, b) => compareBytes(a.id, b.id));
+		for (let i = 1; i < sorted.length; i++) {
+			if (equal(sorted[i - 1]?.id ?? utf8(""), sorted[i]?.id ?? utf8(""))) {
+				throw new Error(duplicate);
+			}
+		}
+		return sorted.map(({ item }) => item);
+	}
+
+	/** What `signDevice` signs. See SPEC.md, "Devices". */
+	function deviceMessage(device: DeviceEntry) {
+		accepted(kemOf(device.devicePublicKey));
+		assertCounter("createdAt", device.createdAt);
+		const groups =
+			device.groups === "all"
+				? ["all", ""]
+				: [
+						"list",
+						frame(
+							sortedIds(device.groups, (g) => g, "ezpriv: duplicate group"),
+						),
+					];
+		return signed(
+			"ezpriv/device",
+			[
+				String(DEVICE_FORMAT),
+				device.userId,
+				device.deviceId,
+				String(device.createdAt),
+				...groups,
+			],
+			device.devicePublicKey,
+		);
+	}
+
+	const deviceHash = (device: DeviceEntry) =>
+		hash(deviceMessage(device), "ezpriv/device-hash");
+
+	function deviceListMessage(
+		userId: string,
+		sequence: number,
+		devices: DeviceEntry[],
+	) {
+		assertCounter("sequence", sequence);
+		const sorted = sortedIds(
+			devices,
+			(d) => d.deviceId,
+			"ezpriv: duplicate device",
+		);
+		for (const device of sorted) {
+			if (device.userId !== userId) throw new Error("ezpriv: wrong user");
+		}
+		const digest = hash(
+			concat(
+				...sorted.flatMap((d) => [utf8(frame([d.deviceId])), deviceHash(d)]),
+			),
+			"ezpriv/devices",
+		);
+		return signed(
+			"ezpriv/devices",
+			[String(DEVICE_FORMAT), userId, String(sequence)],
+			digest,
+		);
+	}
+
+	function signDevice({
+		device,
+		signer,
+	}: {
+		device: DeviceEntry;
+		signer: KeyPair;
+	}): Uint8Array {
+		return sign(signer, deviceMessage(device));
+	}
+
+	function verifyDevice({
+		device,
+		signature,
+		identity,
+	}: {
+		device: DeviceEntry;
+		signature: Uint8Array;
+		identity: Identity;
+	}): void {
+		verifyIdentity(identity);
+		if (device.userId !== identity.userId)
+			throw new Error("ezpriv: wrong user");
+		verify(signature, deviceMessage(device), identity.signingPublicKey);
+	}
+
+	function assertDeviceGroup(device: DeviceEntry, groupId: string) {
+		if (device.groups !== "all" && !device.groups.includes(groupId)) {
+			throw new Error("ezpriv: group not in device entry");
+		}
+	}
+
+	const deviceLinkFields = (channelId: string, userId: string) => [
+		"ezpriv/device-link",
+		channelId,
+		userId,
+	];
+
 	return {
 		/** What this instance makes, seals to and opens. */
 		settings: Object.freeze({ kem, accept: Object.freeze(accept) }),
@@ -526,20 +720,7 @@ export function createCrypto(sodium: Sodium, settings: Settings = {}) {
 		signIdentity,
 
 		/** Throws unless `signature` is the signing key's over this user's id and public key. */
-		verifyIdentity({
-			userId,
-			publicKey,
-			signingPublicKey,
-			signature,
-		}: {
-			userId: string;
-			publicKey: Uint8Array;
-			signingPublicKey: Uint8Array;
-			signature: Uint8Array;
-		}): void {
-			kemOf(publicKey);
-			verify(signature, identityMessage(userId, publicKey), signingPublicKey);
-		},
+		verifyIdentity,
 
 		/**
 		 * 30 digits in six groups that two people compare in person or on a call. They change when
@@ -765,34 +946,7 @@ export function createCrypto(sodium: Sodium, settings: Settings = {}) {
 		sealGroupKey,
 
 		/** Opens a group key and throws unless `signerPublicKey`, a member the app trusts, sealed it. */
-		openGroupKey({
-			sealed,
-			groupId,
-			keyVersion,
-			keyPair,
-			signerPublicKey,
-		}: {
-			sealed: Uint8Array;
-			groupId: string;
-			keyVersion: number;
-			keyPair: KeyPair;
-			signerPublicKey: Uint8Array;
-		}): Uint8Array {
-			assertCounter("keyVersion", keyVersion);
-			const fields = ["ezpriv/signed-group-key", groupId, String(keyVersion)];
-			const groupKey = checkSigned(
-				open(sealed, keyPair, fields),
-				signerPublicKey,
-				(key) =>
-					signed(
-						fields[0] ?? "",
-						fields.slice(1),
-						concat(keyPair.publicKey, key),
-					),
-			);
-			assertLength("groupKey", groupKey, KEY_BYTES);
-			return groupKey;
-		},
+		openGroupKey,
 
 		/** Opens a group key sealed before format 3, unsigned. Seal it again with `sealGroupKey`. */
 		openOldGroupKey({
@@ -939,8 +1093,93 @@ export function createCrypto(sodium: Sodium, settings: Settings = {}) {
 		},
 
 		/**
-		 * A one-time key pair and secret for a new browser. The QR code carries `publicKey` and
-		 * `secret`, straight from screen to camera, so the server never sees the secret.
+		 * A device's own key pair, of kind `settings.kem`, for a browser that unlocks with the
+		 * password, a passkey or the words: it seals the group keys to itself, then drops `key_A`.
+		 * Keep the private key on the device that made it. A device opens `sealForUser` values
+		 * sealed to its public key, like a user.
+		 */
+		newDeviceKeys: newKeyPair,
+
+		/**
+		 * Signs a device entry with the user's signing key (`signingKeys`). Members check it with
+		 * `verifyDevice` before sealing anything to the device.
+		 */
+		signDevice,
+
+		/**
+		 * Throws unless `identity` checks out (`verifyIdentity`), the entry names that user and
+		 * `signature` is the user's signing key's over exactly this entry.
+		 */
+		verifyDevice,
+
+		/**
+		 * Signs the user's whole device list. Raise `sequence` on every change, a removal included;
+		 * readers refuse a lower one, so a server can't hide a removal or bring a device back.
+		 */
+		signDeviceList: ({
+			userId,
+			sequence,
+			devices,
+			signer,
+		}: {
+			userId: string;
+			sequence: number;
+			devices: DeviceEntry[];
+			signer: KeyPair;
+		}): Uint8Array =>
+			sign(signer, deviceListMessage(userId, sequence, devices)),
+
+		/**
+		 * Throws unless `identity` checks out, `list` is that user's, signed by them, and its
+		 * `sequence` is at least `lastSequence`, the highest this reader has verified (0 at first).
+		 * Store `list.sequence` afterwards. Only devices in the newest list are linked.
+		 */
+		verifyDeviceList({
+			list,
+			identity,
+			lastSequence,
+		}: {
+			list: DeviceList;
+			identity: Identity;
+			lastSequence: number;
+		}): void {
+			assertCounter("lastSequence", lastSequence);
+			verifyIdentity(identity);
+			if (list.userId !== identity.userId)
+				throw new Error("ezpriv: wrong user");
+			verify(
+				list.signature,
+				deviceListMessage(list.userId, list.sequence, list.devices),
+				identity.signingPublicKey,
+			);
+			if (list.sequence < lastSequence)
+				throw new Error("ezpriv: old device list");
+		},
+
+		/**
+		 * The entry for `deviceId` in a list `verifyDeviceList` accepted. Throws `device removed`
+		 * when it isn't there, and `group not in device entry` when `groupId` is given and the
+		 * entry doesn't name it. Call it before sealing a group key to a device.
+		 */
+		checkDevice({
+			devices,
+			deviceId,
+			groupId,
+		}: {
+			devices: DeviceEntry[];
+			deviceId: string;
+			groupId?: string;
+		}): DeviceEntry {
+			const device = devices.find((d) => d.deviceId === deviceId);
+			if (!device) throw new Error("ezpriv: device removed");
+			if (groupId !== undefined) assertDeviceGroup(device, groupId);
+			return device;
+		},
+
+		/**
+		 * A device key pair and a one-time secret for a browser that links from the phone. The QR
+		 * code carries `publicKey` and `secret`, straight from screen to camera, so the server never
+		 * sees the secret. Keep the key pair as the device's own; forget the secret once linked.
 		 */
 		newLinkRequest: (): LinkRequest => ({
 			...newKeyPair(),
@@ -948,6 +1187,137 @@ export function createCrypto(sodium: Sodium, settings: Settings = {}) {
 		}),
 
 		/**
+		 * On the phone, after the user confirms and ticks the groups: signs the device entry, seals
+		 * each group key to the device, signed, and makes `box`, which binds them to the QR code's
+		 * secret, the channel and the user. Send all four; `key_A` never leaves the phone.
+		 */
+		linkDevice({
+			userKeys,
+			userId,
+			deviceId,
+			groups,
+			createdAt,
+			groupKeys,
+			channelId,
+			linkPublicKey,
+			linkSecret,
+		}: {
+			userKeys: KeyPair;
+			userId: string;
+			deviceId: string;
+			groups: string[] | "all";
+			createdAt: number;
+			groupKeys: GroupKey[];
+			channelId: string;
+			linkPublicKey: Uint8Array;
+			linkSecret: Uint8Array;
+		}): {
+			device: DeviceEntry;
+			signature: Uint8Array;
+			groupKeys: SealedGroupKey[];
+			box: Uint8Array;
+		} {
+			const signer = signingKeys(userKeys);
+			const device: DeviceEntry = {
+				userId,
+				deviceId,
+				devicePublicKey: linkPublicKey,
+				groups: groups === "all" ? "all" : [...groups],
+				createdAt,
+			};
+			const signature = signDevice({ device, signer });
+			const sealed = groupKeys.map(({ groupId, keyVersion, groupKey }) => {
+				assertDeviceGroup(device, groupId);
+				return {
+					groupId,
+					keyVersion,
+					sealed: sealGroupKey({
+						groupKey,
+						groupId,
+						keyVersion,
+						publicKey: linkPublicKey,
+						signer,
+					}),
+				};
+			});
+			const fields = deviceLinkFields(channelId, userId);
+			const box = seal(
+				encrypt(
+					concat(signer.publicKey, deviceHash(device)),
+					linkSecret,
+					fields,
+				),
+				linkPublicKey,
+				fields,
+			);
+			return { device, signature, groupKeys: sealed, box };
+		},
+
+		/**
+		 * On the computer: checks everything the phone sent before anything is saved. `box` must be
+		 * for this channel, user and device key, and made with the QR code's secret; it names the
+		 * signing key the phone used. `identity` must carry that key, the entry must be signed by
+		 * it and name this device, and every group key must be for a group in the entry and signed
+		 * by the user. Returns the entry and the opened group keys.
+		 */
+		openDeviceLink({
+			box,
+			channelId,
+			userId,
+			linkKeys,
+			identity,
+			device,
+			signature,
+			groupKeys,
+		}: {
+			box: Uint8Array;
+			channelId: string;
+			userId: string;
+			linkKeys: LinkRequest;
+			identity: Identity;
+			device: DeviceEntry;
+			signature: Uint8Array;
+			groupKeys: SealedGroupKey[];
+		}): { device: DeviceEntry; groupKeys: GroupKey[] } {
+			const fields = deviceLinkFields(channelId, userId);
+			const bound = decrypt(
+				open(box, linkKeys, fields),
+				linkKeys.secret,
+				fields,
+			);
+			assertLength("device link", bound, 2 * KEY_BYTES);
+			const signingPublicKey = bound.slice(0, KEY_BYTES);
+			if (identity.userId !== userId) throw new Error("ezpriv: wrong user");
+			if (!equal(identity.signingPublicKey, signingPublicKey))
+				throw new Error("ezpriv: device link doesn't match");
+			verifyDevice({ device, signature, identity });
+			if (!equal(device.devicePublicKey, linkKeys.publicKey))
+				throw new Error("ezpriv: wrong device");
+			if (!equal(deviceHash(device), bound.subarray(KEY_BYTES)))
+				throw new Error("ezpriv: device link doesn't match");
+			return {
+				device,
+				groupKeys: groupKeys.map(({ groupId, keyVersion, sealed }) => {
+					assertDeviceGroup(device, groupId);
+					return {
+						groupId,
+						keyVersion,
+						groupKey: openGroupKey({
+							sealed,
+							groupId,
+							keyVersion,
+							keyPair: linkKeys,
+							signerPublicKey: signingPublicKey,
+						}),
+					};
+				}),
+			};
+		},
+
+		/**
+		 * @deprecated Sends `key_A` itself to whoever showed the QR code. Use `linkDevice` and
+		 * `openDeviceLink`. Kept for one release (0.4), removed after.
+		 *
 		 * On the phone: encrypts the user's key pair under the QR secret, then seals it to the
 		 * browser's one-time public key. Ask the user to confirm before calling this: whoever
 		 * showed the QR code gets the private key.
@@ -980,6 +1350,8 @@ export function createCrypto(sodium: Sodium, settings: Settings = {}) {
 		},
 
 		/**
+		 * @deprecated Opens what the deprecated `sealForLink` made. Use `openDeviceLink`.
+		 *
 		 * In the browser: opens the user's key pair. Only someone who read the QR code can have made
 		 * `sealed`. Compare the returned `publicKey` with the account's before using the keys.
 		 */

@@ -1,10 +1,12 @@
 // Writes vectors/vectors.json. Keys are kept from the file, so vectors/cross/ stays valid; derived
-// keys, signatures and `sealForUserFixed` are fixed; other ciphertexts change on every run.
+// keys, signatures (device entries and lists included) and `sealForUserFixed` are fixed; other
+// ciphertexts change on every run.
 // `old` keeps what format 2 wrote, for `decryptOldRow`, `openOldGroupKey` and `openOldSealed`.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import sodium from "libsodium-wrappers-sumo";
 import {
 	createCrypto,
+	type DeviceEntry,
 	frame,
 	type Kem,
 	type KeyPair,
@@ -136,8 +138,39 @@ const rows = [
 	encrypted: c.encryptRow({ value: row, groupKey, keyVersion: 1, ...r }),
 }));
 
+const devices: DeviceEntry[] = [
+	{
+		userId: ids.userId,
+		deviceId: "laptop",
+		devicePublicKey: keys.linkXWing.publicKey,
+		groups: [ids.groupId, "home"],
+		createdAt: 1765800000000,
+	},
+	{
+		userId: ids.userId,
+		deviceId: "phone-web",
+		devicePublicKey: keys.link.publicKey,
+		groups: "all",
+		createdAt: 1765800000001,
+	},
+];
+const deviceJson = (d: DeviceEntry) => ({
+	...d,
+	devicePublicKey: hex(d.devicePublicKey),
+});
+const identityOf = (name: "user" | "userXWing") => ({
+	userId: ids.userId,
+	publicKey: hex(keys[name].publicKey),
+	...Object.fromEntries(
+		Object.entries(
+			c.signIdentity({ userKeys: keys[name], userId: ids.userId }),
+		).map(([k, v]) => [k, hex(v)]),
+	),
+});
+
 const vectors = {
 	version: 3,
+	deviceVersion: 1,
 	keys: Object.fromEntries(
 		Object.entries(keys).map(([name, value]) => [name, pair(value)]),
 	),
@@ -279,6 +312,56 @@ const vectors = {
 			}),
 		),
 	})),
+	signDevice: devices.map((device) => ({
+		signer: "userXWing",
+		device: deviceJson(device),
+		signature: hex(c.signDevice({ device, signer: signer("userXWing") })),
+	})),
+	signDeviceList: [
+		{
+			signer: "userXWing",
+			userId: ids.userId,
+			sequence: 2,
+			devices: devices.map(deviceJson),
+			signature: hex(
+				c.signDeviceList({
+					userId: ids.userId,
+					sequence: 2,
+					devices,
+					signer: signer("userXWing"),
+				}),
+			),
+		},
+	],
+	linkDevice: suites.map((s) => {
+		const sent = c.linkDevice({
+			userKeys: keys[s.user],
+			userId: ids.userId,
+			deviceId: "laptop",
+			groups: [ids.groupId],
+			createdAt: 1765800000000,
+			groupKeys: [{ groupId: ids.groupId, keyVersion: 1, groupKey }],
+			channelId: ids.channelId,
+			linkPublicKey: keys[s.link].publicKey,
+			linkSecret: keys[s.link].secret,
+		});
+		return {
+			kem: s.kem,
+			channelId: ids.channelId,
+			userId: ids.userId,
+			recipient: s.link,
+			user: s.user,
+			identity: identityOf(s.user),
+			device: deviceJson(sent.device),
+			signature: hex(sent.signature),
+			groupKeys: sent.groupKeys.map((g) => ({
+				...g,
+				groupKey: hex(groupKey),
+				sealed: hex(g.sealed),
+			})),
+			box: hex(sent.box),
+		};
+	}),
 	old,
 };
 
