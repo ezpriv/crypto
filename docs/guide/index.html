@@ -94,7 +94,7 @@ const sealed = ez.sealForUser({ value: bytes, context: "notification", publicKey
 		<h3>Sealed values</h3>
 		<p>Anyone with a user's public key can seal a value to it, and only the user opens it. The server uses this for incoming data and the sender's app for push notifications. A <code>context</code> such as <code>inbound</code> or <code>notification</code> keeps one kind from passing for another. Values are padded. Another user can pass <code>signer</code> to sign one, and the recipient passes that user's <code>signerPublicKey</code> to <code>openSealed</code>; a signed value and an unsigned one can't pass for each other.</p>
 		<h3>Linking a browser</h3>
-		<p>A new browser shows a QR code with a one-time public key and a secret. The phone seals the user's key pair for it. The secret goes from screen to camera, never to the server.</p>
+		<p>A new browser shows a QR code with its device public key and a one-time secret. The phone signs a device entry for it and seals only the group keys the user ticks; <code>key_A</code> stays on the phone. The secret goes from screen to camera, never to the server.</p>
 		<h3>Settings</h3>
 		<p><code>createCrypto(sodium, { kem, accept })</code> picks the kind of key pair new users and link requests get (<code>kem</code>, default <code>"X-Wing"</code>) and the suites the instance seals to and opens (<code>accept</code>, default <code>[kem]</code>). A ciphertext always uses the suite of the recipient's public key. An app with existing X25519 users can pass <code>{ kem: "X-Wing", accept: ["X-Wing", "X25519"] }</code> while they move over; leaving X25519 out of <code>accept</code> keeps a server from handing out a classical key in place of an X-Wing one.</p>
 		<h3>Errors</h3>
